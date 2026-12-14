@@ -17,11 +17,12 @@ const withdrawalRepository = {
       adminNote = null,
       sourceReferralAmount = 0.00,
       sourceCompanyAmount = 0.00,
+      idempotencyKey = null,
     } = withdrawalData;
 
     const sql = `
-      INSERT INTO withdrawals (user_id, amount, phone_number, status, admin_note, source_referral_amount, source_company_amount, rail, currency, payout_address_snapshot, network_fee)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO withdrawals (user_id, amount, phone_number, status, admin_note, source_referral_amount, source_company_amount, rail, currency, payout_address_snapshot, network_fee, idempotency_key)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `;
     const res = await dbClient.query(sql, [
@@ -36,12 +37,38 @@ const withdrawalRepository = {
       currency,
       payoutAddressSnapshot,
       networkFee,
+      idempotencyKey,
     ]);
     return res.rows[0];
   },
 
   async findById(id, dbClient = db) {
     const res = await dbClient.query('SELECT * FROM withdrawals WHERE id = $1', [id]);
+    return res.rows[0] || null;
+  },
+
+  async findByIdempotencyKey(userId, key, dbClient = db) {
+    if (!key) return null;
+    const res = await dbClient.query(
+      'SELECT * FROM withdrawals WHERE user_id = $1 AND idempotency_key = $2 LIMIT 1',
+      [userId, key]
+    );
+    return res.rows[0] || null;
+  },
+
+  async findActiveByUser(userId, dbClient = db) {
+    const res = await dbClient.query(
+      "SELECT * FROM withdrawals WHERE user_id = $1 AND status IN ('pending', 'approved', 'processing') ORDER BY created_at DESC LIMIT 1",
+      [userId]
+    );
+    return res.rows[0] || null;
+  },
+
+  async findByTxHash(txHash, dbClient = db) {
+    const res = await dbClient.query(
+      'SELECT * FROM withdrawals WHERE LOWER(tx_hash) = LOWER($1) LIMIT 1',
+      [String(txHash || '').trim()]
+    );
     return res.rows[0] || null;
   },
 
@@ -61,7 +88,7 @@ const withdrawalRepository = {
     return res.rows;
   },
 
-  async updateStatus(id, status, processedById = null, adminNote = null, mpesaReceiptNumber = null, dbClient = db, txHash = null) {
+  async updateStatus(id, status, processedById = null, adminNote = null, mpesaReceiptNumber = null, dbClient = db, txHash = null, rejectionReason = null) {
     const sql = `
       UPDATE withdrawals
       SET status = $2,
@@ -69,12 +96,17 @@ const withdrawalRepository = {
           admin_note = COALESCE($4, admin_note),
           mpesa_receipt_number = COALESCE($5, mpesa_receipt_number),
           tx_hash = COALESCE($6, tx_hash),
-          processed_at = CASE WHEN $2 IN ('approved', 'processed', 'rejected') THEN NOW() ELSE processed_at END,
+          rejection_reason = COALESCE($7, rejection_reason),
+          approved_at = CASE WHEN $2 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
+          processing_at = CASE WHEN $2 = 'processing' THEN COALESCE(processing_at, NOW()) ELSE processing_at END,
+          paid_at = CASE WHEN $2 IN ('paid', 'processed') THEN COALESCE(paid_at, NOW()) ELSE paid_at END,
+          rejected_at = CASE WHEN $2 = 'rejected' THEN COALESCE(rejected_at, NOW()) ELSE rejected_at END,
+          processed_at = CASE WHEN $2 IN ('approved', 'processing', 'paid', 'processed', 'rejected') THEN NOW() ELSE processed_at END,
           updated_at = NOW()
       WHERE id = $1
       RETURNING *
     `;
-    const res = await dbClient.query(sql, [id, status, processedById, adminNote, mpesaReceiptNumber, txHash]);
+    const res = await dbClient.query(sql, [id, status, processedById, adminNote, mpesaReceiptNumber, txHash, rejectionReason]);
     return res.rows[0] || null;
   },
 

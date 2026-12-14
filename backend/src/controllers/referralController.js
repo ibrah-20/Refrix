@@ -68,10 +68,19 @@ exports.getMyReferrals = async (req, res) => {
   }
 };
 
-// Get referral link
+// Get referral link (activated users & admins only)
 exports.getReferralLink = async (req, res) => {
   const baseUrl = process.env.FRONTEND_URL || 'https://refrix.com';
-  const referralCode = req.user.referralCode || req.user.referral_code;
+  const isActivated =
+    req.user.role === 'admin' || (req.user.accountStatus === 'active' && req.user.isPaid);
+  const referralCode = isActivated ? req.user.referralCode || req.user.referral_code : null;
+  if (!isActivated || !referralCode) {
+    return res.status(403).json({
+      success: false,
+      code: 'ACCOUNT_NOT_ACTIVATED',
+      message: 'Your referral link will be generated once your registration payment is verified and approved.',
+    });
+  }
   const link = `${baseUrl}/auth/register?ref=${referralCode}`;
   res.json({ success: true, referralCode, link });
 };

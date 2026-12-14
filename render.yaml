@@ -25,9 +25,19 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: PAYMENTS_MODE
-        value: demo
+        value: manual
       - key: WITHDRAWALS_ENABLED
+        value: "true"
+      - key: TRON_VERIFICATION_ENABLED
         value: "false"
+      - key: TRONGRID_API_URL
+        value: https://api.trongrid.io
+      - key: SUPABASE_EVIDENCE_BUCKET
+        value: payment-evidence
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: FX_RATE_URL
         sync: false
       - key: FX_RATE_JSON_PATH
@@ -37,8 +47,8 @@ services:
       - key: TRON_PROVIDER_API_KEY
         sync: false
       - key: CRYPTO_DEPOSIT_ADDRESS
-        sync: false
+        value: TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26
       - key: CRYPTO_WEBHOOK_SECRET
         sync: false
       - key: USDT_TRON_CONTRACT_ADDRESS
-        sync: false
+        value: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t

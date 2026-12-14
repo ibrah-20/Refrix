@@ -24,6 +24,7 @@ const transactionRepository = {
       suspiciousReason = null,
       rawCallbackData = null,
       rail = 'usdt_trc20',
+      txHash = null,
     } = txData;
 
     const sql = `
@@ -32,9 +33,9 @@ const transactionRepository = {
         mpesa_checkout_request_id, mpesa_merchant_request_id, mpesa_receipt_number,
         mpesa_transaction_date, mpesa_phone_used, phone_match_verified, phone_mismatch,
         description, ip_address, device_fingerprint, is_suspicious, suspicious_reason,
-        raw_callback_data, rail
+        raw_callback_data, rail, tx_hash
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
       RETURNING *
     `;
 
@@ -57,6 +58,7 @@ const transactionRepository = {
       suspiciousReason,
       rawCallbackData ? JSON.stringify(rawCallbackData) : null,
       rail,
+      txHash ? txHash.toLowerCase().trim() : null,
     ];
 
     const res = await dbClient.query(sql, params);
@@ -101,7 +103,7 @@ const transactionRepository = {
   },
 
   async updateStatus(id, status, details = {}, dbClient = db) {
-    const { mpesaReceiptNumber = null, mpesaTransactionDate = null, rawCallbackData = null, isSuspicious = false, suspiciousReason = null } = details;
+    const { mpesaReceiptNumber = null, mpesaTransactionDate = null, rawCallbackData = null, isSuspicious = false, suspiciousReason = null, txHash = null } = details;
 
     const sql = `
       UPDATE transactions
@@ -111,6 +113,7 @@ const transactionRepository = {
           raw_callback_data = COALESCE($5, raw_callback_data),
           is_suspicious = COALESCE($6, is_suspicious),
           suspicious_reason = COALESCE($7, suspicious_reason),
+          tx_hash = COALESCE($8, tx_hash),
           updated_at = NOW()
       WHERE id = $1
       RETURNING *
@@ -124,9 +127,18 @@ const transactionRepository = {
       rawCallbackData ? JSON.stringify(rawCallbackData) : null,
       isSuspicious,
       suspiciousReason,
+      txHash ? txHash.toLowerCase().trim() : null,
     ];
 
     const res = await dbClient.query(sql, params);
+    return res.rows[0] || null;
+  },
+
+  async findCompletedByTxHash(txHash, dbClient = db) {
+    const res = await dbClient.query(
+      "SELECT * FROM transactions WHERE LOWER(tx_hash) = LOWER($1) AND status = 'completed' LIMIT 1",
+      [String(txHash || '').trim()]
+    );
     return res.rows[0] || null;
   },
 

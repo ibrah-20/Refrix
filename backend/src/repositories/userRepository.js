@@ -30,10 +30,12 @@ const userRepository = {
       email,
       phone,
       passwordHash,
-      referralCode,
+      referralCode = null,
       referredById = null,
       role = 'user',
       isPaid = false,
+      accountStatus = 'pending_payment',
+      activatedAt = null,
       registrationIP = null,
       deviceFingerprint = null,
     } = userData;
@@ -41,9 +43,9 @@ const userRepository = {
     const sql = `
       INSERT INTO users (
         full_name, email, phone, password_hash, referral_code, referred_by_id,
-        role, is_paid, registration_ip, device_fingerprint
+        role, is_paid, account_status, activated_at, registration_ip, device_fingerprint
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING *
     `;
 
@@ -56,12 +58,65 @@ const userRepository = {
       referredById,
       role,
       isPaid,
+      accountStatus,
+      activatedAt,
       registrationIP,
       deviceFingerprint,
     ];
 
     const res = await dbClient.query(sql, params);
     return res.rows[0];
+  },
+
+  async activateWithUniqueReferralCode(id, generateCodeFn, dbClient = db) {
+    const existing = await this.findByIdForUpdate(id, dbClient);
+    if (!existing) return null;
+
+    if (existing.is_paid && existing.account_status === 'active' && existing.referral_code) {
+      return existing;
+    }
+
+    if (existing.referral_code) {
+      const res = await dbClient.query(
+        `UPDATE users
+         SET is_paid = true,
+             account_status = 'active',
+             activated_at = COALESCE(activated_at, NOW()),
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+      return res.rows[0] || null;
+    }
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const code = String(generateCodeFn()).toUpperCase();
+      const spName = `sp_activate_ref_${attempt}`;
+      try {
+        await dbClient.query(`SAVEPOINT ${spName}`);
+        const res = await dbClient.query(
+          `UPDATE users
+           SET is_paid = true,
+               account_status = 'active',
+               activated_at = COALESCE(activated_at, NOW()),
+               referral_code = $2,
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [id, code]
+        );
+        await dbClient.query(`RELEASE SAVEPOINT ${spName}`);
+        return res.rows[0] || null;
+      } catch (err) {
+        await dbClient.query(`ROLLBACK TO SAVEPOINT ${spName}`).catch(() => {});
+        if (err.code === '23505') {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new Error('Could not generate a unique referral code after multiple attempts.');
   },
 
   async updateWalletBalance(id, amountChange, totalEarnedDelta = 0, totalWithdrawnDelta = 0, dbClient = db) {

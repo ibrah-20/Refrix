@@ -9,9 +9,22 @@ router.get('/dashboard', adminController.getDashboardStats);
 router.get('/users', adminController.getUsers);
 router.patch('/users/:userId/ban', adminController.banUser);
 router.patch('/users/:userId/unban', adminController.unbanUser);
+
+// Registration payment verification
+router.get('/payments', adminController.getRegistrationPayments);
+router.get('/payments/:paymentId/evidence', adminController.getRegistrationPaymentEvidence);
+router.post('/payments/:paymentId/verify-onchain', adminController.verifyRegistrationPaymentOnChain);
+router.patch('/payments/:paymentId/approve', adminController.approveRegistrationPayment);
+router.patch('/payments/:paymentId/reject', adminController.rejectRegistrationPayment);
+router.patch('/payments/:paymentId/request-resubmission', adminController.requestRegistrationPaymentResubmission);
+
+// Withdrawal management
 router.get('/withdrawals', adminController.getWithdrawals);
 router.patch('/withdrawals/:withdrawalId/approve', adminController.approveWithdrawal);
+router.patch('/withdrawals/:withdrawalId/processing', adminController.markWithdrawalProcessing);
+router.patch('/withdrawals/:withdrawalId/pay', adminController.markWithdrawalPaid);
 router.patch('/withdrawals/:withdrawalId/reject', adminController.rejectWithdrawal);
+
 router.get('/transactions', adminController.getTransactions);
 router.get('/logs', adminController.getAdminLogs);
 router.get('/fraud-flags', adminController.getFraudFlags);

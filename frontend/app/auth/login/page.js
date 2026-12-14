@@ -23,7 +23,13 @@ export default function LoginPage() {
       const { data } = await authAPI.login(form);
       setAuth(data.user, data.token);
       toast.success(`Welcome back, ${data.user.fullName.split(' ')[0]}!`);
-      router.push(data.user.role === 'admin' ? '/admin' : '/dashboard');
+      if (data.user.role === 'admin') {
+        router.push('/admin');
+      } else if (data.user.accountStatus === 'active' && data.user.isPaid) {
+        router.push('/dashboard');
+      } else {
+        router.push('/payment');
+      }
     } catch (err) {
       let msg = 'Login failed.';
       if (!err.response) {

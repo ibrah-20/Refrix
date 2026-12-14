@@ -14,7 +14,7 @@ async function getUsdtCompanyAccounting(dbClient = db) {
     dbClient.query(`SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions
                     WHERE type='referral_reward' AND currency='USDT' AND status='completed'`),
     dbClient.query(`SELECT COALESCE(SUM(source_company_amount),0) AS total FROM withdrawals
-                    WHERE currency='USDT' AND status IN ('pending','approved','processed')`),
+                    WHERE currency='USDT' AND status IN ('pending','approved','processing','paid','processed')`),
   ]);
   const collected = parseUsdt(String(coll.rows[0].total));
   const commissions = parseUsdt(String(comm.rows[0].total));

@@ -9,6 +9,7 @@ const notificationRepository = require('./notificationRepository');
 const otpVerificationRepository = require('./otpVerificationRepository');
 const adminLogRepository = require('./adminLogRepository');
 const cryptoPaymentRepository = require('./cryptoPaymentRepository');
+const registrationPaymentRepository = require('./registrationPaymentRepository');
 
 module.exports = {
   userRepository,
@@ -22,4 +23,5 @@ module.exports = {
   otpVerificationRepository,
   adminLogRepository,
   cryptoPaymentRepository,
+  registrationPaymentRepository,
 };

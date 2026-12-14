@@ -10,15 +10,16 @@ const adminLogRepository = {
       action,
       targetUserId = null,
       targetWithdrawalId = null,
+      targetPaymentId = null,
       details = null,
       ipAddress = null,
     } = logData;
 
     const sql = `
       INSERT INTO admin_logs (
-        admin_id, action, target_user_id, target_withdrawal_id, details, ip_address
+        admin_id, action, target_user_id, target_withdrawal_id, target_payment_id, details, ip_address
       )
-      VALUES ($1, $2, $3, $4, $5, $6)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *
     `;
 
@@ -27,6 +28,7 @@ const adminLogRepository = {
       action,
       targetUserId,
       targetWithdrawalId,
+      targetPaymentId,
       details ? JSON.stringify(details) : null,
       ipAddress,
     ];

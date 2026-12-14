@@ -1,10 +1,14 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { nanoid } = require('nanoid');
 const { validationResult } = require('express-validator');
-const { userRepository, referralRepository, adminLogRepository } = require('../repositories');
+const { userRepository, referralRepository, systemSettingsRepository } = require('../repositories');
 const db = require('../db');
 const logger = require('../utils/logger');
+const { validateTronAddress } = require('../utils/tronAddress');
+const {
+  DEFAULT_USDT_TRC20_CONTRACT,
+  DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
+} = require('../services/tronVerification');
 
 const signToken = (id) =>
   jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -17,6 +21,31 @@ const normalizePhone = (phone) => {
   if (p.startsWith('0')) p = '254' + p.slice(1);
   return p;
 };
+
+function formatUserResponse(userRow) {
+  const accountStatus = userRow.is_banned
+    ? 'banned'
+    : userRow.account_status || (userRow.role === 'admin' || userRow.is_paid ? 'active' : 'pending_payment');
+  const isActivated = userRow.role === 'admin' || (accountStatus === 'active' && !!userRow.is_paid);
+
+  return {
+    id: userRow.id,
+    fullName: userRow.full_name,
+    email: userRow.email,
+    phone: userRow.phone,
+    referralCode: isActivated ? userRow.referral_code || null : null,
+    isPaid: !!userRow.is_paid,
+    accountStatus,
+    activatedAt: userRow.activated_at || null,
+    walletBalance: parseFloat(userRow.wallet_balance),
+    totalEarned: parseFloat(userRow.total_earned),
+    totalWithdrawn: parseFloat(userRow.total_withdrawn),
+    qualifiedReferralsCount: parseInt(userRow.qualified_referrals_count, 10),
+    role: userRow.role,
+    payoutAddress: userRow.payout_address || null,
+    createdAt: userRow.created_at,
+  };
+}
 
 exports.register = async (req, res) => {
   try {
@@ -43,12 +72,17 @@ exports.register = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Phone number already registered.' });
     }
 
-    // Resolve referrer
+    // Resolve referrer — only active/paid users or admins may refer others
     let referrer = null;
-    if (referralCode) {
-      referrer = await userRepository.findByReferralCode(referralCode.trim());
+    if (referralCode && String(referralCode).trim()) {
+      referrer = await userRepository.findByReferralCode(String(referralCode).trim());
       if (!referrer) {
         return res.status(400).json({ success: false, message: 'Invalid referral code.' });
+      }
+      const referrerActivated =
+        referrer.role === 'admin' || (referrer.is_paid && referrer.account_status === 'active');
+      if (!referrerActivated || referrer.is_banned) {
+        return res.status(400).json({ success: false, message: 'Referrer account is not active.' });
       }
       // Self-referral check
       if (referrer.phone === normalizedPhone || referrer.email === normalizedEmail) {
@@ -56,28 +90,21 @@ exports.register = async (req, res) => {
       }
     }
 
-    // Generate unique referral code
-    let newReferralCode;
-    let attempts = 0;
-    do {
-      newReferralCode = nanoid(8).toUpperCase();
-      attempts++;
-      if (attempts > 10) throw new Error('Could not generate unique referral code');
-    } while (await userRepository.findByReferralCode(newReferralCode));
-
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Create user and pending referral records within an atomic database transaction
+    // Create user in pending_payment state with NO referral code until admin payment approval
     const user = await db.withTransaction(async (client) => {
       const newUser = await userRepository.create(
         {
-          fullName,
+          fullName: fullName.trim(),
           email: normalizedEmail,
           phone: normalizedPhone,
           passwordHash,
-          referralCode: newReferralCode,
+          referralCode: null,
           referredById: referrer ? referrer.id : null,
           isPaid: false,
+          accountStatus: 'pending_payment',
+          activatedAt: null,
           registrationIP: ip,
           deviceFingerprint,
         },
@@ -104,19 +131,9 @@ exports.register = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Registration successful. Please pay the USDT (TRC20) registration fee to activate your account.',
+      message: 'Registration successful. Please submit your USDT (TRC20) registration payment to activate your account.',
       token,
-      user: {
-        id: user.id,
-        fullName: user.full_name,
-        email: user.email,
-        phone: user.phone,
-        referralCode: user.referral_code,
-        isPaid: user.is_paid,
-        walletBalance: parseFloat(user.wallet_balance),
-        role: user.role,
-        payoutAddress: user.payout_address || null,
-      },
+      user: formatUserResponse(user),
     });
   } catch (error) {
     logger.error('Register error:', error);
@@ -151,18 +168,7 @@ exports.login = async (req, res) => {
     res.json({
       success: true,
       token,
-      user: {
-        id: user.id,
-        fullName: user.full_name,
-        email: user.email,
-        phone: user.phone,
-        referralCode: user.referral_code,
-        isPaid: user.is_paid,
-        walletBalance: parseFloat(user.wallet_balance),
-        qualifiedReferralsCount: parseInt(user.qualified_referrals_count, 10),
-        role: user.role,
-        payoutAddress: user.payout_address || null,
-      },
+      user: formatUserResponse(user),
     });
   } catch (error) {
     logger.error('Login error:', error);
@@ -172,6 +178,7 @@ exports.login = async (req, res) => {
 
 exports.getMe = async (req, res) => {
   const user = req.user;
+  const isActivated = user.role === 'admin' || (user.accountStatus === 'active' && user.isPaid);
   res.json({
     success: true,
     user: {
@@ -179,8 +186,10 @@ exports.getMe = async (req, res) => {
       fullName: user.fullName || user.full_name,
       email: user.email,
       phone: user.phone,
-      referralCode: user.referralCode || user.referral_code,
-      isPaid: user.isPaid !== undefined ? user.isPaid : user.is_paid,
+      referralCode: isActivated ? user.referralCode || user.referral_code || null : null,
+      isPaid: !!user.isPaid,
+      accountStatus: user.accountStatus || (isActivated ? 'active' : 'pending_payment'),
+      activatedAt: user.activatedAt || user.activated_at || null,
       walletBalance: user.walletBalance !== undefined ? user.walletBalance : parseFloat(user.wallet_balance),
       totalEarned: user.totalEarned !== undefined ? user.totalEarned : parseFloat(user.total_earned),
       totalWithdrawn: user.totalWithdrawn !== undefined ? user.totalWithdrawn : parseFloat(user.total_withdrawn),
@@ -192,26 +201,39 @@ exports.getMe = async (req, res) => {
   });
 };
 
-
-// POST /api/auth/payout-address  - the user's own TRON address that withdrawals are sent TO.
-// Must never equal the platform's payment-receiving (deposit) address.
+// POST /api/auth/payout-address - the user's own TRON address that withdrawals are sent TO.
+// Must never equal the platform's payment-receiving (deposit) address or token contract.
 exports.setPayoutAddress = async (req, res) => {
   try {
-    const { validateTronAddress } = require('../utils/tronAddress');
     const { DEMO_DEPOSIT_ADDRESS } = require('../services/usdtTrc20');
     const address = typeof req.body.address === 'string' ? req.body.address.trim() : '';
     const check = validateTronAddress(address);
     if (!check.valid) return res.status(400).json({ success: false, message: `Invalid TRON address: ${check.reason}` });
 
-    const platformAddresses = [process.env.CRYPTO_DEPOSIT_ADDRESS, DEMO_DEPOSIT_ADDRESS, process.env.USDT_TRON_CONTRACT_ADDRESS].filter(Boolean);
+    const settings = await systemSettingsRepository.getSettings();
+    const platformAddresses = [
+      settings?.platform_deposit_address,
+      settings?.usdt_token_contract,
+      process.env.CRYPTO_DEPOSIT_ADDRESS,
+      DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
+      DEMO_DEPOSIT_ADDRESS,
+      process.env.USDT_TRON_CONTRACT_ADDRESS,
+      DEFAULT_USDT_TRC20_CONTRACT,
+    ].filter(Boolean);
+
     if (platformAddresses.includes(address)) {
-      return res.status(400).json({ success: false, message: 'This is a platform address. Enter your own wallet address.' });
+      return res.status(400).json({ success: false, message: 'This is a platform or token contract address. Enter your own TRON (TRC20) wallet address.' });
     }
 
     const result = await db.withTransaction(async (client) => {
       const locked = await userRepository.findByIdForUpdate(req.user.id, client);
-      const pending = await client.query("SELECT 1 FROM withdrawals WHERE user_id = $1 AND status = 'pending' LIMIT 1", [locked.id]);
-      if (pending.rows.length) return { error: 'You cannot change your payout address while a withdrawal is pending.' };
+      const pending = await client.query(
+        "SELECT 1 FROM withdrawals WHERE user_id = $1 AND status IN ('pending', 'approved', 'processing') LIMIT 1",
+        [locked.id]
+      );
+      if (pending.rows.length) {
+        return { error: 'You cannot change your payout address while a withdrawal request is active.' };
+      }
       const owner = await userRepository.findByPayoutAddress(address, client);
       if (owner && owner.id !== locked.id) return { error: 'This address is already registered to another account.' };
       if (locked.payout_address === address) return { user: locked };

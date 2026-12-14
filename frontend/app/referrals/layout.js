@@ -1,19 +1,49 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useAuthStore from '../../lib/store';
+import { authAPI } from '../../lib/api';
 import Sidebar from '../../components/Sidebar';
 
 export default function ReferralsLayout({ children }) {
   const router = useRouter();
-  const { token, isLoading, hydrate } = useAuthStore();
+  const { user, token, isLoading, hydrate, setUser } = useAuthStore();
+  const [checked, setChecked] = useState(false);
 
-  useEffect(() => { hydrate(); }, []);
   useEffect(() => {
-    if (!isLoading && !token) router.replace('/auth/login');
+    hydrate();
+  }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (!token) {
+      router.replace('/auth/login');
+      return;
+    }
+    let alive = true;
+    authAPI
+      .getMe()
+      .then(({ data }) => {
+        if (!alive) return;
+        const fresh = data.user;
+        setUser(fresh);
+        if (fresh.role !== 'admin' && (fresh.accountStatus !== 'active' || !fresh.isPaid)) {
+          router.replace('/payment');
+        } else {
+          setChecked(true);
+        }
+      })
+      .catch(() => {
+        if (alive) setChecked(true);
+      });
+    return () => {
+      alive = false;
+    };
   }, [isLoading, token]);
 
-  if (isLoading || !token) {
+  const isActivated = user?.role === 'admin' || (user?.accountStatus === 'active' && !!user?.isPaid);
+
+  if (isLoading || !token || !checked || !isActivated) {
     return (
       <div className="min-h-screen bg-dark-950 flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-brand-500/30 border-t-brand-500 rounded-full animate-spin" />

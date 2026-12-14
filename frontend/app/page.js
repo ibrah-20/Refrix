@@ -92,7 +92,7 @@ export default function HomePage() {
         <div className="grid md:grid-cols-4 gap-6">
           {[
             { step: '01', icon: Users, title: 'Register', desc: 'Sign up with your phone number and email address.' },
-            { step: '02', icon: Wallet, title: `Pay ${regFee.usdt} USDT`, desc: 'Send USDT (TRON TRC20) to your session deposit address or scan the QR code.' },
+            { step: '02', icon: Wallet, title: `Pay ${regFee.usdt} USDT`, desc: 'Send USDT (TRON TRC20) to the official platform address and submit your TXID + screenshot for verification.' },
             { step: '03', icon: Zap, title: 'Share Your Link', desc: 'Copy your unique referral link and share it with friends.' },
             { step: '04', icon: CheckCircle, title: 'Earn Commissions', desc: `Get ${l1.usdt} USDT for Level 1 and ${l2.usdt} USDT for Level 2 referrals.` },
           ].map((item) => (
@@ -132,10 +132,10 @@ export default function HomePage() {
             <div className="space-y-3">
               <h3 className="font-semibold text-slate-300 mb-4">Withdrawal Requirements</h3>
               {[
+                'Minimum $15.00 USDT withdrawal',
                 'Minimum 3 qualified referrals',
                 'Withdrawals paid in USDT (TRC20) to your own TRON address',
-                'Minimum withdrawal is configured by Refrix and shown in your wallet',
-                'Verified account required',
+                'Verified active account required',
               ].map((req) => (
                 <div key={req} className="flex items-center gap-3 text-slate-400 text-sm">
                   <CheckCircle className="w-4 h-4 text-brand-500 flex-shrink-0" />

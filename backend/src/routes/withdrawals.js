@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const { body } = require('express-validator');
 const router = express.Router();
 const withdrawalController = require('../controllers/withdrawalController');
-const { protect } = require('../middleware/auth');
+const { protect, requireActivated } = require('../middleware/auth');
 
 const withdrawalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -16,6 +16,7 @@ const withdrawalLimiter = rateLimit({
 router.post(
   '/request',
   protect,
+  requireActivated,
   withdrawalLimiter,
   [body('amount').isNumeric().withMessage('Amount must be a number')],
   withdrawalController.requestWithdrawal

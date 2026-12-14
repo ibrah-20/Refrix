@@ -12,7 +12,6 @@ api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('rc_token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
-    // Device fingerprint (simple)
     const fp = localStorage.getItem('rc_fp') || Math.random().toString(36).slice(2);
     localStorage.setItem('rc_fp', fp);
     config.headers['x-device-fingerprint'] = fp;
@@ -45,12 +44,22 @@ export const authAPI = {
 
 // Payments (USDT TRC20 only)
 export const paymentAPI = {
+  getRegistrationInfo: () => api.get('/payments/registration-info'),
+  submitRegistrationPayment: (formData, idempotencyKey) =>
+    api.post('/payments/registration/submit', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
+    }),
+  getEvidenceBlob: (paymentId) =>
+    api.get(`/payments/registration/${paymentId}/evidence`, { responseType: 'blob' }),
   initiateCrypto: () => api.post('/payments/crypto/initiate'),
   queryCrypto: (reference) => api.get(`/payments/crypto/status/${reference}`),
   myTransactions: (page = 1) => api.get(`/payments/my-transactions?page=${page}`),
 };
 
-// Wallet / public config (amounts are strings in USDT; KES parts are display-only approximations)
+// Wallet / public config
 export const walletAPI = {
   config: () => api.get('/wallet/config'),
   summary: () => api.get('/wallet/summary'),
@@ -65,7 +74,12 @@ export const referralAPI = {
 
 // Withdrawals
 export const withdrawalAPI = {
-  request: (amount) => api.post('/withdrawals/request', { amount }),
+  request: (amount, idempotencyKey) =>
+    api.post(
+      '/withdrawals/request',
+      { amount, ...(idempotencyKey ? { idempotencyKey } : {}) },
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined
+    ),
   myWithdrawals: () => api.get('/withdrawals/my-withdrawals'),
 };
 
@@ -82,9 +96,24 @@ export const adminAPI = {
   users: (params) => api.get('/admin/users', { params }),
   banUser: (userId, reason) => api.patch(`/admin/users/${userId}/ban`, { reason }),
   unbanUser: (userId) => api.patch(`/admin/users/${userId}/unban`),
-  withdrawals: (status) => api.get('/admin/withdrawals', { params: { status } }),
-  approveWithdrawal: (id, txHash) =>
-    api.patch(`/admin/withdrawals/${id}/approve`, { txHash }),
+  payments: (params) => api.get('/admin/payments', { params }),
+  paymentEvidenceBlob: (paymentId) =>
+    api.get(`/admin/payments/${paymentId}/evidence`, { responseType: 'blob' }),
+  verifyPaymentOnChain: (paymentId) => api.post(`/admin/payments/${paymentId}/verify-onchain`),
+  approvePayment: (paymentId, payload) => api.patch(`/admin/payments/${paymentId}/approve`, payload),
+  rejectPayment: (paymentId, payload) => api.patch(`/admin/payments/${paymentId}/reject`, payload),
+  requestPaymentResubmission: (paymentId, payload) =>
+    api.patch(`/admin/payments/${paymentId}/request-resubmission`, payload),
+  withdrawals: (paramsOrStatus) =>
+    api.get('/admin/withdrawals', {
+      params: typeof paramsOrStatus === 'string' ? { status: paramsOrStatus } : paramsOrStatus,
+    }),
+  approveWithdrawal: (id, adminNote) =>
+    api.patch(`/admin/withdrawals/${id}/approve`, { adminNote }),
+  markWithdrawalProcessing: (id, adminNote) =>
+    api.patch(`/admin/withdrawals/${id}/processing`, { adminNote }),
+  markWithdrawalPaid: (id, payload) =>
+    api.patch(`/admin/withdrawals/${id}/pay`, payload),
   rejectWithdrawal: (id, reason) => api.patch(`/admin/withdrawals/${id}/reject`, { reason }),
   transactions: (params) => api.get('/admin/transactions', { params }),
   logs: () => api.get('/admin/logs'),

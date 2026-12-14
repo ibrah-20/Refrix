@@ -256,7 +256,7 @@ function mockRes() {
   });
   assert.strictEqual(replay.outcome, 'duplicate_other_session');
 
-  // ---- 5. Payout address & Withdrawals & Admin approval ----
+  // ---- 5. Payout address & Withdrawals & Admin approval/paid lifecycle ----
   // Reject platform demo deposit address as user payout address
   const badAddrRes = mockRes();
   await realAuthController.setPayoutAddress({ user: { id: 'u3' }, body: { address: DEMO_DEPOSIT_ADDRESS }, ip: '127.0.0.1' }, badAddrRes);
@@ -268,23 +268,26 @@ function mockRes() {
   assert.strictEqual(goodAddrRes.statusCode, 200);
   assert.strictEqual(goodAddrRes.body.payoutAddress, USER_PAYOUT);
 
-  // Refuse withdrawal while usdt_min_withdrawal is NULL
+  // Minimum withdrawal enforces $15.00 USDT floor even if usdt_min_withdrawal is NULL
   state.users.u2.is_paid = true;
+  state.users.u2.account_status = 'active';
   state.users.u2.qualified_referrals_count = 3;
+  state.users.u2.wallet_balance = '25.000000';
   state.users.u2.payout_address = encodeTronAddress(Buffer.alloc(20, 11));
-  const wdUnsetRes = mockRes();
-  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user' }, body: { amount: '3.00' } }, wdUnsetRes);
-  assert.strictEqual(wdUnsetRes.statusCode, 503);
+  const wdBelowMin = mockRes();
+  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user', isPaid: true, accountStatus: 'active' }, body: { amount: '14.99' }, headers: {} }, wdBelowMin);
+  assert.strictEqual(wdBelowMin.statusCode, 400);
 
-  // Configure minimum withdrawal & test real-mode WITHDRAWALS_ENABLED=false lock
-  mockSettings.usdt_min_withdrawal = '2.000000';
+  // Test production-mode WITHDRAWALS_ENABLED=false lock
+  mockSettings.usdt_min_withdrawal = '15.000000';
   process.env.PAYMENTS_MODE = 'production';
   const wdDisabledRes = mockRes();
-  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user' }, body: { amount: '3.00' } }, wdDisabledRes);
+  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user', isPaid: true, accountStatus: 'active' }, body: { amount: '16.00' }, headers: {} }, wdDisabledRes);
   assert.strictEqual(wdDisabledRes.statusCode, 403);
   process.env.PAYMENTS_MODE = 'demo';
 
   withdrawalRepository.findByUser = async (uid) => Object.values(state.withdrawals).filter((w) => w.user_id === uid);
+  withdrawalRepository.findByTxHash = async (txHash) => Object.values(state.withdrawals).find((w) => (w.tx_hash || '').toLowerCase() === String(txHash || '').toLowerCase()) || null;
   withdrawalRepository.getDailyWithdrawalStats = async () => ({ dailyCount: 0, dailyTotal: 0, dailyTotalExact: '0' });
   withdrawalRepository.create = async (d) => {
     const w = { id: 'wd_1', user_id: d.userId, amount: d.amount, rail: d.rail, currency: d.currency, payout_address_snapshot: d.payoutAddressSnapshot, network_fee: d.networkFee, status: d.status, source_referral_amount: d.sourceReferralAmount, source_company_amount: d.sourceCompanyAmount, created_at: new Date() };
@@ -294,29 +297,34 @@ function mockRes() {
   withdrawalRepository.findByIdForUpdate = async (id) => state.withdrawals[id] || null;
   withdrawalRepository.updateStatus = async (id, status, _admin, _note, _mpesa, _client, txHash) => {
     state.withdrawals[id].status = status;
-    state.withdrawals[id].tx_hash = txHash;
+    if (txHash) state.withdrawals[id].tx_hash = txHash;
     return state.withdrawals[id];
   };
   adminLogRepository.create = async () => ({});
 
   const wdOkRes = mockRes();
-  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user' }, body: { amount: '3.00' } }, wdOkRes);
+  await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user', isPaid: true, accountStatus: 'active' }, body: { amount: '15.00' }, headers: {} }, wdOkRes);
   assert.strictEqual(wdOkRes.statusCode, 201);
-  assert.strictEqual(state.users.u2.wallet_balance, '2.000000'); // 5.00 - 3.00
+  assert.strictEqual(state.users.u2.wallet_balance, '10.000000'); // 25.00 - 15.00
   assert.strictEqual(wdOkRes.body.withdrawal.status, 'pending');
 
-  // Admin approval requires valid 64-hex txHash
+  // Admin approves -> processing -> mark paid requires valid 64-hex txHash + confirmation
+  const approveStep = mockRes();
+  await adminController.approveWithdrawal({ params: { withdrawalId: 'wd_1' }, body: {}, user: { id: 'admin1' }, ip: '127.0.0.1' }, approveStep);
+  assert.strictEqual(approveStep.statusCode, 200);
+  assert.strictEqual(state.withdrawals.wd_1.status, 'approved');
+
   const appBad = mockRes();
-  await adminController.approveWithdrawal({ params: { withdrawalId: 'wd_1' }, body: { txHash: 'not-a-hash' }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appBad);
+  await adminController.markWithdrawalPaid({ params: { withdrawalId: 'wd_1' }, body: { txHash: 'not-a-hash', paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appBad);
   assert.strictEqual(appBad.statusCode, 400);
 
   const validHash = 'a'.repeat(64);
   const appGood = mockRes();
-  await adminController.approveWithdrawal({ params: { withdrawalId: 'wd_1' }, body: { txHash: validHash }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appGood);
+  await adminController.markWithdrawalPaid({ params: { withdrawalId: 'wd_1' }, body: { txHash: validHash, paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appGood);
   assert.strictEqual(appGood.statusCode, 200);
-  assert.strictEqual(state.withdrawals.wd_1.status, 'approved');
+  assert.strictEqual(state.withdrawals.wd_1.status, 'paid');
   assert.strictEqual(state.withdrawals.wd_1.tx_hash, validHash);
-  assert.strictEqual(state.users.u2.total_withdrawn, '3.000000');
+  assert.strictEqual(state.users.u2.total_withdrawn, '15.000000');
 
   systemSettingsRepository.getSettings = origGetSettings;
   console.log('All end-to-end mocked checks passed');

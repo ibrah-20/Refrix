@@ -40,8 +40,8 @@ export default function RegisterPage() {
     try {
       const { data } = await authAPI.register(form);
       setAuth(data.user, data.token);
-      toast.success('Account created! Complete payment to activate.');
-      router.push('/dashboard');
+      toast.success('Account created! Submit your registration payment to activate.');
+      router.push('/payment');
     } catch (err) {
       let msg = 'Registration failed.';
       if (!err.response) {

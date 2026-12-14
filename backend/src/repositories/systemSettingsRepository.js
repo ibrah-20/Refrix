@@ -50,6 +50,9 @@ const systemSettingsRepository = {
       cryptoConfirmationRequirement: 'crypto_confirmation_requirement',
       fxCacheTtlSeconds: 'fx_cache_ttl_seconds',
       fxMaxStaleSeconds: 'fx_max_stale_seconds',
+      platformDepositAddress: 'platform_deposit_address',
+      usdtTokenContract: 'usdt_token_contract',
+      paymentInstructions: 'payment_instructions',
     };
 
     const sets = [];

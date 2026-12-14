@@ -1,6 +1,13 @@
 const jwt = require('jsonwebtoken');
 const { userRepository } = require('../repositories');
 
+function resolveAccountStatus(userRow) {
+  if (userRow.is_banned) return 'banned';
+  if (userRow.account_status) return userRow.account_status;
+  if (userRow.role === 'admin' || userRow.is_paid) return 'active';
+  return 'pending_payment';
+}
+
 exports.protect = async (req, res, next) => {
   try {
     let token;
@@ -23,6 +30,10 @@ exports.protect = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Your account has been banned.' });
     }
 
+    const accountStatus = resolveAccountStatus(userRow);
+    const isActivated = userRow.role === 'admin' || (accountStatus === 'active' && !!userRow.is_paid);
+    const exposedReferralCode = isActivated ? userRow.referral_code || null : null;
+
     const { password_hash, ...sanitizedUser } = userRow;
 
     const user = {
@@ -32,13 +43,15 @@ exports.protect = async (req, res, next) => {
       fullName: userRow.full_name,
       email: userRow.email,
       phone: userRow.phone,
-      referralCode: userRow.referral_code,
+      referralCode: exposedReferralCode,
       referredBy: userRow.referred_by_id,
       role: userRow.role,
       isActive: userRow.is_active,
       isBanned: userRow.is_banned,
       banReason: userRow.ban_reason,
-      isPaid: userRow.is_paid,
+      isPaid: !!userRow.is_paid,
+      accountStatus,
+      activatedAt: userRow.activated_at || null,
       walletBalance: parseFloat(userRow.wallet_balance),
       totalEarned: parseFloat(userRow.total_earned),
       totalWithdrawn: parseFloat(userRow.total_withdrawn),
@@ -64,3 +77,20 @@ exports.restrictTo = (...roles) => {
   };
 };
 
+exports.requireActivated = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: 'Not authenticated. Please log in.' });
+  }
+  if (req.user.role === 'admin') {
+    return next();
+  }
+  if (req.user.accountStatus === 'active' && req.user.isPaid) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    code: 'ACCOUNT_NOT_ACTIVATED',
+    accountStatus: req.user.accountStatus || 'pending_payment',
+    message: 'Your account is pending registration payment verification. Complete payment verification to unlock this feature.',
+  });
+};

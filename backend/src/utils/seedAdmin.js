@@ -32,10 +32,13 @@ const ensureAdminExists = async () => {
 
   if (existing) {
     if (existing.role === 'admin') {
-      if (!existing.referral_code || !existing.is_paid) {
+      if (!existing.referral_code || !existing.is_paid || existing.account_status !== 'active') {
         let code = existing.referral_code || nanoid(8).toUpperCase();
-        await db.query('UPDATE users SET referral_code = $1, is_paid = true, updated_at = NOW() WHERE id = $2', [code, existing.id]);
-        logger.info(`[ADMIN INITIALIZATION] Repaired missing referral code / is_paid for admin: ${adminEmail}`);
+        await db.query(
+          "UPDATE users SET referral_code = $1, is_paid = true, account_status = 'active', activated_at = COALESCE(activated_at, NOW()), updated_at = NOW() WHERE id = $2",
+          [code, existing.id]
+        );
+        logger.info(`[ADMIN INITIALIZATION] Repaired missing referral code / active status for admin: ${adminEmail}`);
       } else {
         logger.info(`[ADMIN INITIALIZATION] Admin account already exists: ${adminEmail}`);
       }
@@ -58,6 +61,8 @@ const ensureAdminExists = async () => {
     referralCode: nanoid(8).toUpperCase(),
     role: 'admin',
     isPaid: true,
+    accountStatus: 'active',
+    activatedAt: new Date(),
   });
 
   logger.info(`[ADMIN INITIALIZATION] Admin account created successfully: ${adminEmail}`);
