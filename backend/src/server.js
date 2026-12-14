@@ -16,6 +16,7 @@ const adminRoutes = require('./routes/admin');
 const walletRoutes = require('./routes/wallet');
 
 
+const { ensureMigrationsApplied } = require('./utils/ensureMigrations');
 const { ensureAdminExists } = require('./utils/seedAdmin');
 
 const app = express();
@@ -110,6 +111,12 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
+  try {
+    await ensureMigrationsApplied();
+  } catch (err) {
+    logger.error(`[MIGRATIONS] Unexpected failure during startup: ${err.message}`);
+  }
+
   try {
     await ensureAdminExists();
   } catch (err) {

@@ -122,9 +122,14 @@ CREATE INDEX IF NOT EXISTS idx_registration_payments_status_created
 
 -- ---- 4. transactions: tx_hash column & unique completed index -------------
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS tx_hash VARCHAR(128) DEFAULT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_completed_tx_hash
-    ON transactions (LOWER(tx_hash))
-    WHERE tx_hash IS NOT NULL AND status = 'completed';
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_completed_tx_hash
+        ON transactions (LOWER(tx_hash))
+        WHERE tx_hash IS NOT NULL AND status = 'completed';
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Skipped idx_unique_completed_tx_hash due to existing duplicate rows.';
+END $$;
 
 -- ---- 5. withdrawals: lifecycle statuses, timestamps, $15 floor, concurrency guard ----
 ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_status_check;
@@ -149,17 +154,32 @@ ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_usdt_min_amount;
 ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_usdt_min_amount
     CHECK (currency != 'USDT' OR amount >= 15.000000) NOT VALID;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_one_active_per_user
-    ON withdrawals (user_id)
-    WHERE status IN ('pending', 'approved', 'processing');
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_one_active_per_user
+        ON withdrawals (user_id)
+        WHERE status IN ('pending', 'approved', 'processing');
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Skipped idx_withdrawals_one_active_per_user due to existing active withdrawals.';
+END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_idempotency
-    ON withdrawals (user_id, idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_idempotency
+        ON withdrawals (user_id, idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Skipped idx_withdrawals_idempotency due to existing duplicate keys.';
+END $$;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_tx_hash_lower_unique
-    ON withdrawals (LOWER(tx_hash))
-    WHERE tx_hash IS NOT NULL;
+DO $$
+BEGIN
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_withdrawals_tx_hash_lower_unique
+        ON withdrawals (LOWER(tx_hash))
+        WHERE tx_hash IS NOT NULL;
+EXCEPTION WHEN unique_violation THEN
+    RAISE NOTICE 'Skipped idx_withdrawals_tx_hash_lower_unique due to existing duplicate tx_hash rows.';
+END $$;
 
 -- ---- 6. notifications: new payment & withdrawal lifecycle types -----------
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
@@ -259,17 +279,21 @@ END $$;
 DO $$
 BEGIN
     IF to_regclass('storage.buckets') IS NOT NULL THEN
-        INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-        VALUES (
-            'payment-evidence',
-            'payment-evidence',
-            false,
-            5242880,
-            ARRAY['image/png', 'image/jpeg', 'image/webp']
-        )
-        ON CONFLICT (id) DO UPDATE
-        SET public = false,
-            file_size_limit = 5242880,
-            allowed_mime_types = ARRAY['image/png', 'image/jpeg', 'image/webp'];
+        BEGIN
+            INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+            VALUES (
+                'payment-evidence',
+                'payment-evidence',
+                false,
+                5242880,
+                ARRAY['image/png', 'image/jpeg', 'image/webp']
+            )
+            ON CONFLICT (id) DO UPDATE
+            SET public = false,
+                file_size_limit = 5242880,
+                allowed_mime_types = ARRAY['image/png', 'image/jpeg', 'image/webp'];
+        EXCEPTION WHEN insufficient_privilege THEN
+            RAISE NOTICE 'Skipped storage.buckets insert due to insufficient_privilege; backend Storage REST client will ensure bucket.';
+        END;
     END IF;
 END $$;
