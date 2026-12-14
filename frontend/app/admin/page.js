@@ -25,6 +25,7 @@ import { adminAPI } from '../../lib/api';
 import Money, { FxNote } from '../../components/Money';
 import PaymentVerificationTab from '../../components/admin/PaymentVerificationTab';
 import WithdrawalManagementTab from '../../components/admin/WithdrawalManagementTab';
+import AdminPromptDialog from '../../components/admin/AdminPromptDialog';
 import clsx from 'clsx';
 
 export default function AdminPage() {
@@ -34,6 +35,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [banTarget, setBanTarget] = useState(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -64,15 +66,15 @@ export default function AdminPage() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleBan = async (userId) => {
-    const reason = prompt('Ban reason:');
-    if (!reason) return;
+  const handleConfirmBan = async (reason) => {
+    if (!banTarget) return;
     try {
-      await adminAPI.banUser(userId, reason);
+      await adminAPI.banUser(banTarget._id, reason);
       toast.success('User banned.');
       loadData();
-    } catch {
-      toast.error('Failed.');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to ban user.');
+      throw err;
     }
   };
 
@@ -415,7 +417,7 @@ export default function AdminPage() {
                           </button>
                         ) : (
                           <button
-                            onClick={() => handleBan(u._id)}
+                            onClick={() => setBanTarget(u)}
                             className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 font-medium"
                           >
                             <Ban className="w-3.5 h-3.5" /> Ban
@@ -440,6 +442,37 @@ export default function AdminPage() {
 
       {/* Settings */}
       {activeTab === 'settings' && <SettingsTab />}
+
+      <AdminPromptDialog
+        open={Boolean(banTarget)}
+        onClose={() => setBanTarget(null)}
+        onConfirm={handleConfirmBan}
+        variant="danger"
+        icon={Ban}
+        title="Ban User Account"
+        description="This user will immediately lose access to their account."
+        subject={
+          banTarget
+            ? {
+                name: banTarget.fullName,
+                detail: [banTarget.email, banTarget.phone].filter(Boolean).join(' · '),
+                badge: banTarget.isPaid ? 'Active' : 'Pending Payment',
+                badgeClass: banTarget.isPaid ? 'badge-green' : 'badge-yellow',
+              }
+            : null
+        }
+        label="Ban Reason"
+        required
+        placeholder="Explain why this user is being banned..."
+        helperText="Recorded in admin logs and sent as an account notice to the member."
+        quickOptions={[
+          'Fake payment proof',
+          'Multiple accounts',
+          'Referral abuse',
+          'Terms violation',
+        ]}
+        confirmLabel="Ban User"
+      />
     </div>
   );
 }
@@ -504,6 +537,7 @@ function SuspiciousTab() {
 function FraudFlagsTab() {
   const [flags, setFlags] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [statusTarget, setStatusTarget] = useState(null);
 
   const loadFlags = async () => {
     setLoading(true);
@@ -521,14 +555,19 @@ function FraudFlagsTab() {
     loadFlags();
   }, []);
 
-  const handleUpdateStatus = async (flagId, newStatus) => {
-    const note = prompt(`Enter note for status update to '${newStatus}' (optional):`);
+  const handleConfirmStatusUpdate = async (note) => {
+    if (!statusTarget) return;
     try {
-      await adminAPI.updateFraudFlagStatus(flagId, newStatus, note);
-      toast.success(`Fraud flag updated to ${newStatus}.`);
+      await adminAPI.updateFraudFlagStatus(
+        statusTarget.flag._id,
+        statusTarget.status,
+        note || undefined
+      );
+      toast.success(`Fraud flag updated to ${statusTarget.status}.`);
       loadFlags();
-    } catch {
-      toast.error('Failed to update status.');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update status.');
+      throw err;
     }
   };
 
@@ -579,13 +618,13 @@ function FraudFlagsTab() {
                   <td className="px-4 py-4">
                     <div className="flex gap-2">
                       <button
-                        onClick={() => handleUpdateStatus(f._id, 'resolved')}
+                        onClick={() => setStatusTarget({ flag: f, status: 'resolved' })}
                         className="text-xs bg-brand-500/10 text-brand-400 border border-brand-500/20 px-2.5 py-1 rounded-lg hover:bg-brand-500/20"
                       >
                         Resolve
                       </button>
                       <button
-                        onClick={() => handleUpdateStatus(f._id, 'dismissed')}
+                        onClick={() => setStatusTarget({ flag: f, status: 'dismissed' })}
                         className="text-xs bg-slate-800 text-slate-400 border border-slate-700 px-2.5 py-1 rounded-lg hover:bg-slate-700"
                       >
                         Dismiss
@@ -598,6 +637,36 @@ function FraudFlagsTab() {
           </table>
         </div>
       )}
+
+      <AdminPromptDialog
+        open={Boolean(statusTarget)}
+        onClose={() => setStatusTarget(null)}
+        onConfirm={handleConfirmStatusUpdate}
+        variant={statusTarget?.status === 'resolved' ? 'primary' : 'neutral'}
+        icon={Shield}
+        title={statusTarget?.status === 'resolved' ? 'Resolve Fraud Flag' : 'Dismiss Fraud Flag'}
+        description={
+          statusTarget?.status === 'resolved'
+            ? 'Mark this fraud flag as resolved and optionally attach an admin review note.'
+            : 'Dismiss this fraud flag and optionally record why no action was needed.'
+        }
+        subject={
+          statusTarget
+            ? {
+                name: statusTarget.flag.user?.fullName || 'Flagged User',
+                detail: [statusTarget.flag.user?.email, statusTarget.flag.type]
+                  .filter(Boolean)
+                  .join(' · '),
+                badge: statusTarget.flag.riskStatus,
+                badgeClass: 'badge-yellow',
+              }
+            : null
+        }
+        label="Admin Note (Optional)"
+        required={false}
+        placeholder="Add an optional review note for the audit log..."
+        confirmLabel={statusTarget?.status === 'resolved' ? 'Resolve Flag' : 'Dismiss Flag'}
+      />
     </div>
   );
 }
