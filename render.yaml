@@ -10,37 +10,35 @@ services:
         value: production
       - key: PORT
         value: 5000
-      - key: MONGODB_URI
-        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
         value: 7d
-      - key: MPESA_CONSUMER_KEY
-        sync: false
-      - key: MPESA_CONSUMER_SECRET
-        sync: false
-      - key: MPESA_SHORTCODE
-        sync: false
-      - key: MPESA_PASSKEY
-        sync: false
-      - key: MPESA_CALLBACK_URL
-        sync: false
-      - key: MPESA_ENV
-        value: production
       - key: FRONTEND_URL
         sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      - key: REGISTRATION_FEE
-        value: 500
-      - key: DIRECT_REFERRAL_COMMISSION
-        value: 300
-      - key: SECOND_LEVEL_COMMISSION
-        value: 100
-      - key: MIN_WITHDRAWAL_BALANCE
-        value: 1500
       - key: MIN_QUALIFIED_REFERRALS
         value: 3
+      - key: DATABASE_URL
+        sync: false
+      - key: PAYMENTS_MODE
+        value: demo
+      - key: WITHDRAWALS_ENABLED
+        value: "false"
+      - key: FX_RATE_URL
+        sync: false
+      - key: FX_RATE_JSON_PATH
+        value: rates.KES
+      - key: TRON_PROVIDER
+        sync: false
+      - key: TRON_PROVIDER_API_KEY
+        sync: false
+      - key: CRYPTO_DEPOSIT_ADDRESS
+        sync: false
+      - key: CRYPTO_WEBHOOK_SECRET
+        sync: false
+      - key: USDT_TRON_CONTRACT_ADDRESS
+        sync: false

@@ -15,14 +15,15 @@ const walletTransactionRepository = {
       balanceAfter,
       relatedCommissionId = null,
       relatedWithdrawalId = null,
+      currency = 'USDT',
     } = entryData;
 
     const sql = `
       INSERT INTO wallet_transactions (
         user_id, type, amount, description, reference, status, balance_after,
-        related_commission_id, related_withdrawal_id
+        related_commission_id, related_withdrawal_id, currency
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       ON CONFLICT (reference, type) DO NOTHING
       RETURNING *
     `;
@@ -37,6 +38,7 @@ const walletTransactionRepository = {
       balanceAfter,
       relatedCommissionId,
       relatedWithdrawalId,
+      currency,
     ];
 
     const res = await dbClient.query(sql, params);

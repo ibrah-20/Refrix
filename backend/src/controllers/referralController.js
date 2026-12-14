@@ -1,14 +1,20 @@
 const { userRepository, referralRepository } = require('../repositories');
+const { parseUsdt, formatUsdt } = require('../utils/money');
+const { getKesRate, describe } = require('../services/exchangeRate');
 
 // Get user's referrals
 exports.getMyReferrals = async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
-    const rawReferrals = await referralRepository.findByReferrer(userId);
+    const [rawReferrals, fx] = await Promise.all([
+      referralRepository.findByReferrer(userId),
+      getKesRate(),
+    ]);
 
     const referrals = await Promise.all(
       rawReferrals.map(async (r) => {
         const refereeUser = await userRepository.findById(r.referee_id);
+        const commStr = formatUsdt(String(r.commission_amount));
         return {
           id: r.id,
           _id: r.id,
@@ -26,12 +32,19 @@ exports.getMyReferrals = async (req, res) => {
             : null,
           level: r.level,
           status: r.status,
-          commissionAmount: parseFloat(r.commission_amount),
+          commissionAmount: commStr, // USDT (string)
+          commission: describe(commStr, fx),
           commissionPaid: r.commission_paid,
           qualifiedAt: r.qualified_at,
           createdAt: r.created_at,
         };
       })
+    );
+
+    const totalCommissionEarned = formatUsdt(
+      referrals
+        .filter((r) => r.status === 'qualified')
+        .reduce((sum, r) => sum + parseUsdt(r.commissionAmount), 0n)
     );
 
     const stats = {
@@ -40,12 +53,16 @@ exports.getMyReferrals = async (req, res) => {
       pending: referrals.filter((r) => r.status === 'pending').length,
       level1: referrals.filter((r) => r.level === 1).length,
       level2: referrals.filter((r) => r.level === 2).length,
-      totalCommissionEarned: referrals
-        .filter((r) => r.status === 'qualified')
-        .reduce((sum, r) => sum + r.commissionAmount, 0),
+      totalCommissionEarned,
+      totalCommission: describe(totalCommissionEarned, fx),
     };
 
-    res.json({ success: true, referrals, stats });
+    res.json({
+      success: true,
+      referrals,
+      stats,
+      fx: fx ? { kesPerUsdt: fx.kesPerUsdt, source: fx.source, fetchedAt: fx.fetchedAt, stale: fx.stale, demo: fx.demo, approximate: true } : null,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch referrals.' });
   }

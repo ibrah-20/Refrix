@@ -1,8 +1,15 @@
 'use client';
 import Link from 'next/link';
 import { ArrowRight, Users, Wallet, Shield, Zap, ChevronRight, CheckCircle } from 'lucide-react';
+import usePublicConfig from '../lib/useConfig';
+import Money, { FxNote } from '../components/Money';
 
 export default function HomePage() {
+  const config = usePublicConfig();
+  const regFee = config?.registrationFee || { usdt: '4.00', kesApprox: null };
+  const l1 = config?.level1Reward || { usdt: '2.50', kesApprox: null };
+  const l2 = config?.level2Reward || { usdt: '1.00', kesApprox: null };
+
   return (
     <div className="min-h-screen bg-dark-950 overflow-hidden">
       {/* Nav */}
@@ -35,7 +42,7 @@ export default function HomePage() {
         <div className="animate-in relative z-10">
           <span className="inline-flex items-center gap-2 bg-brand-500/10 border border-brand-500/20 text-brand-400 text-sm px-4 py-1.5 rounded-full mb-6">
             <span className="w-1.5 h-1.5 bg-brand-400 rounded-full animate-pulse-slow" />
-            M-Pesa Verified Payouts
+            USDT (TRON TRC20) Payouts
           </span>
 
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white leading-tight mb-6">
@@ -44,9 +51,9 @@ export default function HomePage() {
           </h1>
 
           <p className="text-slate-400 text-lg sm:text-xl max-w-2xl mx-auto mb-10 leading-relaxed">
-            Join Refrix, pay a one-time KES 500 registration fee, share your link,
-            and earn <strong className="text-white">KES 300</strong> for every direct referral —
-            paid instantly to your M-Pesa.
+            Join Refrix, pay a one-time <strong className="text-white">{regFee.usdt} USDT</strong> registration fee, share your link,
+            and earn <strong className="text-white">{l1.usdt} USDT</strong> for every direct referral plus{' '}
+            <strong className="text-white">{l2.usdt} USDT</strong> on Level 2 — paid in USDT (TRC20).
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -60,17 +67,20 @@ export default function HomePage() {
         </div>
 
         {/* Stats row */}
-        <div className="mt-16 grid grid-cols-3 gap-4 max-w-xl mx-auto">
+        <div className="mt-16 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-xl mx-auto">
           {[
-            { label: 'Registration', value: 'KES 500' },
-            { label: 'Direct Referral', value: 'KES 300' },
-            { label: '2nd Level', value: 'KES 100' },
+            { label: 'Registration', amount: regFee },
+            { label: 'Direct Referral (L1)', amount: l1 },
+            { label: '2nd Level (L2)', amount: l2 },
           ].map((s) => (
             <div key={s.label} className="card text-center py-4">
-              <div className="text-2xl font-bold text-brand-400">{s.value}</div>
+              <Money amount={s.amount} size="lg" />
               <div className="text-xs text-slate-500 mt-1">{s.label}</div>
             </div>
           ))}
+        </div>
+        <div className="mt-3 max-w-xl mx-auto">
+          <FxNote fx={config?.fx} />
         </div>
       </section>
 
@@ -82,9 +92,9 @@ export default function HomePage() {
         <div className="grid md:grid-cols-4 gap-6">
           {[
             { step: '01', icon: Users, title: 'Register', desc: 'Sign up with your phone number and email address.' },
-            { step: '02', icon: Wallet, title: 'Pay KES 500', desc: 'Complete your registration via M-Pesa STK Push.' },
+            { step: '02', icon: Wallet, title: `Pay ${regFee.usdt} USDT`, desc: 'Send USDT (TRON TRC20) to your session deposit address or scan the QR code.' },
             { step: '03', icon: Zap, title: 'Share Your Link', desc: 'Copy your unique referral link and share it with friends.' },
-            { step: '04', icon: CheckCircle, title: 'Earn Commissions', desc: 'Get KES 300 for every qualified direct referral.' },
+            { step: '04', icon: CheckCircle, title: 'Earn Commissions', desc: `Get ${l1.usdt} USDT for Level 1 and ${l2.usdt} USDT for Level 2 referrals.` },
           ].map((item) => (
             <div key={item.step} className="card-hover relative">
               <div className="text-4xl font-black text-brand-500/10 absolute top-4 right-4">{item.step}</div>
@@ -106,15 +116,15 @@ export default function HomePage() {
               <h2 className="text-2xl font-bold text-white mb-4">Commission Structure</h2>
               <div className="space-y-4">
                 {[
-                  { level: 'Level 1 (Direct)', earn: 'KES 300', desc: 'Person you refer pays' },
-                  { level: 'Level 2 (Indirect)', earn: 'KES 100', desc: "Your referral's referral pays" },
+                  { level: 'Level 1 (Direct)', earn: l1, desc: 'Person you refer pays' },
+                  { level: 'Level 2 (Indirect)', earn: l2, desc: "Your referral's referral pays" },
                 ].map((c) => (
                   <div key={c.level} className="flex items-center justify-between p-4 bg-dark-800 rounded-lg border border-slate-700">
                     <div>
                       <div className="font-semibold text-white">{c.level}</div>
                       <div className="text-xs text-slate-500">{c.desc}</div>
                     </div>
-                    <div className="text-brand-400 font-bold text-lg">{c.earn}</div>
+                    <div className="text-right"><Money amount={c.earn} size="lg" /></div>
                   </div>
                 ))}
               </div>
@@ -123,8 +133,8 @@ export default function HomePage() {
               <h3 className="font-semibold text-slate-300 mb-4">Withdrawal Requirements</h3>
               {[
                 'Minimum 3 qualified referrals',
-                'Minimum KES 1,500 wallet balance',
-                'Phone number must match M-Pesa payment',
+                'Withdrawals paid in USDT (TRC20) to your own TRON address',
+                'Minimum withdrawal is configured by Refrix and shown in your wallet',
                 'Verified account required',
               ].map((req) => (
                 <div key={req} className="flex items-center gap-3 text-slate-400 text-sm">
@@ -148,9 +158,9 @@ export default function HomePage() {
         </div>
         <div className="grid sm:grid-cols-3 gap-4">
           {[
-            { title: 'Phone Verification', desc: 'M-Pesa payment phone must match registered number.' },
+            { title: 'On-chain Verification', desc: 'Payments are verified for token, network, address, amount and confirmations.' },
             { title: 'No Self-Referrals', desc: 'System automatically detects and prevents self-referrals.' },
-            { title: 'Unique Transactions', desc: 'Every M-Pesa receipt is verified for uniqueness.' },
+            { title: 'Unique Transactions', desc: 'Every blockchain transaction hash can be used only once.' },
           ].map((f) => (
             <div key={f.title} className="card text-center">
               <div className="w-8 h-8 bg-brand-500/10 rounded-lg mx-auto mb-3 flex items-center justify-center">
@@ -169,7 +179,7 @@ export default function HomePage() {
           <h2 className="text-3xl font-bold text-white mb-4">Ready to Start Earning?</h2>
           <p className="text-slate-400 mb-8">Join thousands of Kenyans earning real money through referrals.</p>
           <Link href="/auth/register" className="btn-primary mx-auto w-fit text-base py-4 px-10">
-            Register Now — KES 500 <ArrowRight className="w-5 h-5" />
+            Register Now{config?.registrationFee ? ` — ${config.registrationFee.usdt} USDT` : ''} <ArrowRight className="w-5 h-5" />
           </Link>
         </div>
       </section>
@@ -184,7 +194,7 @@ export default function HomePage() {
         </div>
         <p className="text-slate-500 text-sm">© {new Date().getFullYear()} Refrix. All rights reserved.</p>
         <div className="flex gap-4 text-sm text-slate-500">
-          <span>Powered by M-Pesa Daraja</span>
+          <span>Payments in USDT on TRON (TRC20)</span>
         </div>
       </footer>
     </div>

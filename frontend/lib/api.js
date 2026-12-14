@@ -40,13 +40,20 @@ export const authAPI = {
   register: (data) => api.post('/auth/register', data),
   login: (data) => api.post('/auth/login', data),
   getMe: () => api.get('/auth/me'),
+  setPayoutAddress: (address) => api.post('/auth/payout-address', { address }),
 };
 
-// Payments
+// Payments (USDT TRC20 only)
 export const paymentAPI = {
-  initiate: () => api.post('/payments/initiate'),
-  query: (checkoutRequestId) => api.get(`/payments/query/${checkoutRequestId}`),
+  initiateCrypto: () => api.post('/payments/crypto/initiate'),
+  queryCrypto: (reference) => api.get(`/payments/crypto/status/${reference}`),
   myTransactions: (page = 1) => api.get(`/payments/my-transactions?page=${page}`),
+};
+
+// Wallet / public config (amounts are strings in USDT; KES parts are display-only approximations)
+export const walletAPI = {
+  config: () => api.get('/wallet/config'),
+  summary: () => api.get('/wallet/summary'),
 };
 
 // Referrals
@@ -76,12 +83,14 @@ export const adminAPI = {
   banUser: (userId, reason) => api.patch(`/admin/users/${userId}/ban`, { reason }),
   unbanUser: (userId) => api.patch(`/admin/users/${userId}/unban`),
   withdrawals: (status) => api.get('/admin/withdrawals', { params: { status } }),
-  approveWithdrawal: (id, mpesaReceiptNumber) =>
-    api.patch(`/admin/withdrawals/${id}/approve`, { mpesaReceiptNumber }),
+  approveWithdrawal: (id, txHash) =>
+    api.patch(`/admin/withdrawals/${id}/approve`, { txHash }),
   rejectWithdrawal: (id, reason) => api.patch(`/admin/withdrawals/${id}/reject`, { reason }),
   transactions: (params) => api.get('/admin/transactions', { params }),
   logs: () => api.get('/admin/logs'),
   fraudFlags: (params) => api.get('/admin/fraud-flags', { params }),
   updateFraudFlagStatus: (flagId, status, note) =>
     api.patch(`/admin/fraud-flags/${flagId}/status`, { status, note }),
+  getSettings: () => api.get('/admin/settings'),
+  updateSettings: (data) => api.patch('/admin/settings', data),
 };

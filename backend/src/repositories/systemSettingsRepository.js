@@ -16,6 +16,72 @@ const systemSettingsRepository = {
     return insertRes.rows[0];
   },
 
+  /** Persist the latest display-only KES/USDT rate (+ source & timestamp). */
+  async updateFxRate({ kesPerUsdt, source, fetchedAt, provider = null, metadata = null }, dbClient = db) {
+    const res = await dbClient.query(
+      `UPDATE system_settings
+       SET fx_rate_kes_per_usdt = $1, fx_rate_source = $2, fx_rate_fetched_at = $3,
+           fx_provider = $4, fx_rate_metadata = $5, updated_at = NOW()
+       WHERE singleton_key = 'default' RETURNING *`,
+      [kesPerUsdt, source, fetchedAt, provider, metadata ? JSON.stringify(metadata) : null]
+    );
+    return res.rows[0] || null;
+  },
+
+  /**
+   * Update USDT & crypto/FX system settings.
+   * Only columns present as keys in `updateData` are updated, so passing `null`
+   * explicitly clears a nullable limit while omitting a key leaves it untouched.
+   */
+  async updateUsdtSettings(updateData, updatedById = null, dbClient = db) {
+    const columnMap = {
+      usdtEntryAmount: 'usdt_entry_amount',
+      usdtLevel1Reward: 'usdt_level1_reward',
+      usdtLevel2Reward: 'usdt_level2_reward',
+      usdtMinWithdrawal: 'usdt_min_withdrawal',
+      usdtWithdrawalFee: 'usdt_withdrawal_fee',
+      usdtMinWithdrawalBalance: 'usdt_min_withdrawal_balance',
+      usdtMaxDailyWithdrawal: 'usdt_max_daily_withdrawal',
+      maxRewardLevel: 'max_reward_level',
+      minQualifiedReferrals: 'min_qualified_referrals',
+      maxWithdrawalsPerDay: 'max_withdrawals_per_day',
+      withdrawalCooldownMinutes: 'withdrawal_cooldown_minutes',
+      cryptoPaymentExpiryMinutes: 'crypto_payment_expiry_minutes',
+      cryptoConfirmationRequirement: 'crypto_confirmation_requirement',
+      fxCacheTtlSeconds: 'fx_cache_ttl_seconds',
+      fxMaxStaleSeconds: 'fx_max_stale_seconds',
+    };
+
+    const sets = [];
+    const params = [];
+    let idx = 1;
+
+    for (const [key, col] of Object.entries(columnMap)) {
+      if (Object.prototype.hasOwnProperty.call(updateData, key)) {
+        sets.push(`${col} = $${idx++}`);
+        params.push(updateData[key]);
+      }
+    }
+
+    if (sets.length === 0) {
+      return this.getSettings(dbClient);
+    }
+
+    sets.push(`last_updated_by_id = $${idx++}`);
+    params.push(updatedById);
+    sets.push('updated_at = NOW()');
+
+    const sql = `
+      UPDATE system_settings
+      SET ${sets.join(', ')}
+      WHERE singleton_key = 'default'
+      RETURNING *
+    `;
+
+    const res = await dbClient.query(sql, params);
+    return res.rows[0] || null;
+  },
+
   async updateSettings(updateData, updatedById = null, dbClient = db) {
     const {
       entryAmount,

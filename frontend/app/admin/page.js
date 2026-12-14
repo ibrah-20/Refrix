@@ -3,9 +3,10 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import {
   Users, DollarSign, AlertTriangle, Clock, CheckCircle, XCircle,
-  Ban, UserCheck, TrendingUp, Shield, Search, RefreshCw, Copy, Check, Share2, Wallet, PieChart, ArrowUpRight
+  Ban, UserCheck, TrendingUp, Shield, Search, RefreshCw, Copy, Check, Share2, Wallet, PieChart, ArrowUpRight, Settings
 } from 'lucide-react';
 import { adminAPI } from '../../lib/api';
+import Money, { FxNote } from '../../components/Money';
 import clsx from 'clsx';
 
 export default function AdminPage() {
@@ -65,12 +66,13 @@ export default function AdminPage() {
   };
 
   const handleApproveWithdrawal = async (id) => {
-    const receipt = prompt('M-Pesa receipt number (optional):');
+    const txHash = prompt('Enter the TRON transaction hash (64 hex chars) of the USDT payout you sent:');
+    if (!txHash) return;
     try {
-      await adminAPI.approveWithdrawal(id, receipt);
-      toast.success('Withdrawal approved!');
+      await adminAPI.approveWithdrawal(id, txHash.trim());
+      toast.success('Withdrawal marked as sent.');
       loadData();
-    } catch { toast.error('Failed.'); }
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed.'); }
   };
 
   const handleRejectWithdrawal = async (id) => {
@@ -89,6 +91,7 @@ export default function AdminPage() {
     { id: 'withdrawals', label: `Withdrawals ${withdrawals.length ? `(${withdrawals.length})` : ''}`, icon: DollarSign },
     { id: 'fraud', label: 'Fraud Flags', icon: Shield },
     { id: 'suspicious', label: 'Suspicious', icon: AlertTriangle },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   return (
@@ -127,6 +130,10 @@ export default function AdminPage() {
       {activeTab === 'overview' && stats && (
         <div className="space-y-6">
 
+          {stats.includesSimulatedPayments && (
+            <div className="p-3 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-300 text-xs">Figures include SIMULATED demo payments. They are not real funds.</div>
+          )}
+          <FxNote fx={stats.fx} />
           {/* Banner: Total Business Funds */}
           <div className="p-6 bg-gradient-to-r from-emerald-950/60 via-dark-800 to-brand-950/40 border border-emerald-500/30 rounded-2xl shadow-xl">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -135,10 +142,10 @@ export default function AdminPage() {
                   Total Business Funds Available
                 </span>
                 <h2 className="text-4xl font-extrabold text-white mt-2">
-                  KES {(stats.totalBusinessFunds || 0).toLocaleString()}
+                  <Money amount={stats.totalBusinessFunds} size="lg" />
                 </h2>
                 <p className="text-slate-400 text-sm mt-1">
-                  Authorized Admin Withdrawable Funds = Admin Referral Wallet (KES {(stats.adminReferralWalletBalance || 0).toLocaleString()}) + Company Revenue Balance (KES {(stats.companyRevenueBalance || 0).toLocaleString()})
+                  Authorized Admin Withdrawable Funds = Admin Referral Wallet ({stats.adminReferralWalletBalance?.usdt} USDT) + Company Revenue Balance ({stats.companyRevenueBalance?.usdt} USDT)
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -157,32 +164,32 @@ export default function AdminPage() {
                 <PieChart className="w-5 h-5 text-emerald-400" />
                 Refrix Company Revenue Accounting
               </h2>
-              <span className="text-xs text-slate-400">KES 100 per registration retained</span>
+              <span className="text-xs text-slate-400">Registration fees collected minus referral commissions paid (USDT ledger)</span>
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Gross Registration Revenue</p>
-                <p className="text-xl font-bold text-white">KES {(stats.grossRevenue || 0).toLocaleString()}</p>
-                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations @ KES 500</p>
+                <p className="text-xl font-bold text-white"><Money amount={stats.grossRevenue} size="lg" /></p>
+                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations (USDT TRC20)</p>
               </div>
 
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Level 1 Commissions Paid</p>
-                <p className="text-xl font-bold text-amber-400">KES {(stats.totalLevel1Commissions || 0).toLocaleString()}</p>
-                <p className="text-xs text-slate-500 mt-1">Direct Referrals (KES 300 each)</p>
+                <p className="text-xl font-bold text-amber-400"><Money amount={stats.totalLevel1Commissions} size="lg" /></p>
+                <p className="text-xs text-slate-500 mt-1">Direct referrals (fixed USDT reward)</p>
               </div>
 
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Level 2 Commissions Paid</p>
-                <p className="text-xl font-bold text-blue-400">KES {(stats.totalLevel2Commissions || 0).toLocaleString()}</p>
-                <p className="text-xs text-slate-500 mt-1">Indirect Referrals (KES 100 each)</p>
+                <p className="text-xl font-bold text-blue-400"><Money amount={stats.totalLevel2Commissions} size="lg" /></p>
+                <p className="text-xs text-slate-500 mt-1">Indirect referrals (fixed USDT reward)</p>
               </div>
 
               <div className="p-4 bg-emerald-500/10 rounded-xl border border-emerald-500/30">
                 <p className="text-xs text-emerald-400 font-medium mb-1">Company Revenue Balance</p>
-                <p className="text-xl font-bold text-emerald-400">KES {(stats.companyRevenueBalance || 0).toLocaleString()}</p>
+                <p className="text-xl font-bold text-emerald-400"><Money amount={stats.companyRevenueBalance} size="lg" /></p>
                 <p className="text-xs text-slate-400 mt-1">
-                  Generated: KES {(stats.companyRevenueGenerated || 0).toLocaleString()} | Withdrawn: KES {(stats.companyRevenueWithdrawn || 0).toLocaleString()}
+                  Generated: {stats.companyRevenueGenerated?.usdt} USDT | Withdrawn: {stats.companyRevenueWithdrawn?.usdt} USDT
                 </p>
               </div>
             </div>
@@ -196,7 +203,7 @@ export default function AdminPage() {
                   <Share2 className="w-5 h-5 text-brand-400" />
                   Admin Personal Referral Account
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">Admin earns KES 300 Level 1 / KES 100 Level 2 like any valid referrer</p>
+                <p className="text-xs text-slate-400 mt-0.5">Admin earns the same USDT Level 1 / Level 2 rewards as any valid referrer</p>
               </div>
 
               {/* Referral Link & Code Box */}
@@ -216,13 +223,13 @@ export default function AdminPage() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Admin Referral Wallet Balance</p>
-                <p className="text-xl font-bold text-brand-400">KES {(stats.adminReferralWalletBalance || 0).toLocaleString()}</p>
+                <p className="text-xl font-bold text-brand-400"><Money amount={stats.adminReferralWalletBalance} size="lg" /></p>
                 <p className="text-xs text-slate-500 mt-1">Available referral earnings</p>
               </div>
 
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Total Admin Referral Earned</p>
-                <p className="text-xl font-bold text-white">KES {(stats.adminReferralEarnings || 0).toLocaleString()}</p>
+                <p className="text-xl font-bold text-white"><Money amount={stats.adminReferralEarnings} size="lg" /></p>
                 <p className="text-xs text-slate-500 mt-1">Lifetime referral earnings</p>
               </div>
 
@@ -269,7 +276,11 @@ export default function AdminPage() {
                     <p className="text-xs text-slate-500">{tx.user?.phone}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-bold text-brand-400">KES {tx.amount.toLocaleString()}</p>
+                    <div className="text-sm font-bold text-brand-400">
+                      {tx.currency === 'KES'
+                        ? <span className="text-slate-300">KES {tx.amount?.usdt} <span className="text-xs text-slate-500">(legacy)</span></span>
+                        : <Money amount={tx.amount} size="sm" />}
+                    </div>
                     <span className={clsx('text-xs', tx.status === 'completed' ? 'text-brand-400' : tx.status === 'pending' ? 'text-yellow-400' : 'text-red-400')}>
                       {tx.status}
                     </span>
@@ -299,7 +310,7 @@ export default function AdminPage() {
                 <thead>
                   <tr className="border-b border-slate-800">
                     <th className="text-xs text-slate-500 font-medium px-6 py-4 text-left">User</th>
-                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Phone</th>
+                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Payout address (TRC20)</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Status</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Balance</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Referrals</th>
@@ -311,9 +322,11 @@ export default function AdminPage() {
                     <tr key={u._id} className="border-b border-slate-800/50 hover:bg-dark-800/40">
                       <td className="px-6 py-4">
                         <p className="text-sm text-white">{u.fullName}</p>
-                        <p className="text-xs text-slate-500">{u.email}</p>
+                        <p className="text-xs text-slate-500">{u.email} · {u.phone}</p>
                       </td>
-                      <td className="px-4 py-4 text-sm text-slate-300 font-mono">{u.phone}</td>
+                      <td className="px-4 py-4 text-xs text-slate-300 font-mono">
+                        {u.payoutAddress ? <span className="break-all">{u.payoutAddress}</span> : <span className="text-slate-500">Not set</span>}
+                      </td>
                       <td className="px-4 py-4">
                         <div className="flex flex-col gap-1">
                           {u.isBanned && <span className="badge-red">Banned</span>}
@@ -323,7 +336,7 @@ export default function AdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-4 text-sm font-semibold text-brand-400">
-                        KES {(u.walletBalance || 0).toLocaleString()}
+                        <Money amount={u.walletBalance} size="sm" />
                       </td>
                       <td className="px-4 py-4 text-sm text-slate-300">{u.qualifiedReferralsCount || 0}</td>
                       <td className="px-4 py-4">
@@ -366,7 +379,7 @@ export default function AdminPage() {
                   <tr className="border-b border-slate-800">
                     <th className="text-xs text-slate-500 font-medium px-6 py-4 text-left">User</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Amount</th>
-                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Phone</th>
+                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Payout address (TRC20)</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Requested</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Actions</th>
                   </tr>
@@ -379,9 +392,11 @@ export default function AdminPage() {
                         <p className="text-xs text-slate-500">{w.user?.email}</p>
                       </td>
                       <td className="px-4 py-4 text-sm font-bold text-brand-400">
-                        KES {w.amount.toLocaleString()}
+                        {w.currency === 'KES'
+                          ? <span className="text-slate-300">KES {w.amount?.usdt} <span className="text-xs text-slate-500">(legacy)</span></span>
+                          : <Money amount={w.amount} size="sm" />}
                       </td>
-                      <td className="px-4 py-4 text-sm font-mono text-slate-300">{w.phoneNumber}</td>
+                      <td className="px-4 py-4 text-sm font-mono text-slate-300">{w.payoutAddress ? <span className="break-all">{w.payoutAddress}</span> : (w.phoneNumber || '—')}</td>
                       <td className="px-4 py-4 text-xs text-slate-500">
                         {new Date(w.createdAt).toLocaleDateString()}
                       </td>
@@ -414,6 +429,11 @@ export default function AdminPage() {
       {/* Suspicious */}
       {activeTab === 'suspicious' && (
         <SuspiciousTab />
+      )}
+
+      {/* Settings */}
+      {activeTab === 'settings' && (
+        <SettingsTab />
       )}
     </div>
   );
@@ -563,5 +583,189 @@ function FraudFlagsTab() {
         </div>
       )}
     </div>
+  );
+}
+
+function SettingsTab() {
+  const [form, setForm] = useState(null);
+  const [meta, setMeta] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = () => {
+    setLoading(true);
+    adminAPI.getSettings()
+      .then(({ data }) => {
+        const s = data.settings;
+        setMeta(s);
+        setForm({
+          usdtEntryAmount: s.usdtEntryAmount ?? '',
+          usdtLevel1Reward: s.usdtLevel1Reward ?? '',
+          usdtLevel2Reward: s.usdtLevel2Reward ?? '',
+          usdtMinWithdrawal: s.usdtMinWithdrawal ?? '',
+          usdtWithdrawalFee: s.usdtWithdrawalFee ?? '',
+          usdtMinWithdrawalBalance: s.usdtMinWithdrawalBalance ?? '',
+          usdtMaxDailyWithdrawal: s.usdtMaxDailyWithdrawal ?? '',
+          minQualifiedReferrals: String(s.minQualifiedReferrals ?? 3),
+          maxWithdrawalsPerDay: String(s.maxWithdrawalsPerDay ?? 3),
+          cryptoPaymentExpiryMinutes: String(s.cryptoPaymentExpiryMinutes ?? 30),
+          cryptoConfirmationRequirement: String(s.cryptoConfirmationRequirement ?? 19),
+          fxCacheTtlSeconds: String(s.fxCacheTtlSeconds ?? 300),
+        });
+      })
+      .catch(() => toast.error('Failed to load settings.'))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload = {
+        usdtEntryAmount: form.usdtEntryAmount,
+        usdtLevel1Reward: form.usdtLevel1Reward,
+        usdtLevel2Reward: form.usdtLevel2Reward,
+        usdtMinWithdrawal: form.usdtMinWithdrawal === '' ? null : form.usdtMinWithdrawal,
+        usdtWithdrawalFee: form.usdtWithdrawalFee === '' ? null : form.usdtWithdrawalFee,
+        usdtMinWithdrawalBalance: form.usdtMinWithdrawalBalance === '' ? null : form.usdtMinWithdrawalBalance,
+        usdtMaxDailyWithdrawal: form.usdtMaxDailyWithdrawal === '' ? null : form.usdtMaxDailyWithdrawal,
+        minQualifiedReferrals: parseInt(form.minQualifiedReferrals, 10),
+        maxWithdrawalsPerDay: parseInt(form.maxWithdrawalsPerDay, 10),
+        cryptoPaymentExpiryMinutes: parseInt(form.cryptoPaymentExpiryMinutes, 10),
+        cryptoConfirmationRequirement: parseInt(form.cryptoConfirmationRequirement, 10),
+        fxCacheTtlSeconds: parseInt(form.fxCacheTtlSeconds, 10),
+      };
+      const { data } = await adminAPI.updateSettings(payload);
+      setMeta(data.settings);
+      toast.success('USDT settings saved.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || !form) {
+    return (
+      <div className="flex justify-center py-12">
+        <div className="w-6 h-6 border-2 border-brand-500/30 border-t-brand-500 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSave} className="space-y-6">
+      <div className="card space-y-4">
+        <div>
+          <h2 className="font-semibold text-white">Confirmed USDT Financial Settings</h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Accounting currency: <span className="text-brand-400 font-semibold">{meta.accountingCurrency}</span> · Display currency: {meta.displayCurrency} (approximate only)
+          </p>
+        </div>
+
+        {!meta.usdtMinWithdrawal && (
+          <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 text-xs">
+            <strong>Minimum withdrawal (USDT) is not configured yet.</strong> User withdrawals stay disabled until you set an approved USDT minimum below.
+            {meta.legacyMinWithdrawal && (
+              <span className="block text-yellow-400/80 mt-1">
+                Read-only legacy KES values from the previous rail: min withdrawal = KES {meta.legacyMinWithdrawal}, min balance = KES {meta.legacyMinWithdrawalBalance}. Do not reuse KES numbers as USDT.
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div>
+            <label className="label">Registration Fee (USDT)</label>
+            <input className="input font-mono" value={form.usdtEntryAmount}
+              onChange={(e) => setForm({ ...form, usdtEntryAmount: e.target.value })} required />
+          </div>
+          <div>
+            <label className="label">Level 1 Bonus (USDT)</label>
+            <input className="input font-mono" value={form.usdtLevel1Reward}
+              onChange={(e) => setForm({ ...form, usdtLevel1Reward: e.target.value })} required />
+          </div>
+          <div>
+            <label className="label">Level 2 Bonus (USDT)</label>
+            <input className="input font-mono" value={form.usdtLevel2Reward}
+              onChange={(e) => setForm({ ...form, usdtLevel2Reward: e.target.value })} required />
+          </div>
+        </div>
+      </div>
+
+      <div className="card space-y-4">
+        <h2 className="font-semibold text-white">Withdrawal Limits (USDT)</h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label className="label">Min Withdrawal (USDT)</label>
+            <input className="input font-mono" placeholder="Unset (owner approval needed)" value={form.usdtMinWithdrawal}
+              onChange={(e) => setForm({ ...form, usdtMinWithdrawal: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Network / Withdrawal Fee (USDT)</label>
+            <input className="input font-mono" placeholder="Optional" value={form.usdtWithdrawalFee}
+              onChange={(e) => setForm({ ...form, usdtWithdrawalFee: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Min Wallet Balance (USDT)</label>
+            <input className="input font-mono" placeholder="Optional" value={form.usdtMinWithdrawalBalance}
+              onChange={(e) => setForm({ ...form, usdtMinWithdrawalBalance: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Max Daily Withdrawal (USDT)</label>
+            <input className="input font-mono" placeholder="Optional" value={form.usdtMaxDailyWithdrawal}
+              onChange={(e) => setForm({ ...form, usdtMaxDailyWithdrawal: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Min Qualified Referrals</label>
+            <input type="number" min="0" className="input" value={form.minQualifiedReferrals}
+              onChange={(e) => setForm({ ...form, minQualifiedReferrals: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Max Withdrawals / 24h</label>
+            <input type="number" min="1" className="input" value={form.maxWithdrawalsPerDay}
+              onChange={(e) => setForm({ ...form, maxWithdrawalsPerDay: e.target.value })} />
+          </div>
+        </div>
+      </div>
+
+      <div className="card space-y-4">
+        <h2 className="font-semibold text-white">Crypto &amp; Exchange-Rate Cache</h2>
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div>
+            <label className="label">Payment Expiry (minutes)</label>
+            <input type="number" min="5" className="input" value={form.cryptoPaymentExpiryMinutes}
+              onChange={(e) => setForm({ ...form, cryptoPaymentExpiryMinutes: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Required Confirmations</label>
+            <input type="number" min="1" className="input" value={form.cryptoConfirmationRequirement}
+              onChange={(e) => setForm({ ...form, cryptoConfirmationRequirement: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">FX Cache TTL (seconds)</label>
+            <input type="number" min="30" className="input" value={form.fxCacheTtlSeconds}
+              onChange={(e) => setForm({ ...form, fxCacheTtlSeconds: e.target.value })} />
+          </div>
+        </div>
+        <div className="p-3 rounded-lg bg-dark-800 text-xs text-slate-400 space-y-1">
+          <div>
+            Current KES/USDT rate:{' '}
+            {meta.fx
+              ? <span className="text-white font-semibold">1 USDT ≈ KES {meta.fx.kesPerUsdt} ({meta.fx.source}, fetched {new Date(meta.fx.fetchedAt).toLocaleString()})</span>
+              : <span className="text-yellow-400">Unavailable (set FX_RATE_URL on the backend)</span>}
+          </div>
+          {meta.fxRateKesPerUsdt && (
+            <div>Persisted DB snapshot: 1 USDT = KES {meta.fxRateKesPerUsdt} ({meta.fxRateSource || 'unknown'})</div>
+          )}
+        </div>
+      </div>
+
+      <button type="submit" disabled={saving} className="btn-primary px-6 py-2.5 text-sm">
+        {saving ? 'Saving…' : 'Save Settings'}
+      </button>
+    </form>
   );
 }

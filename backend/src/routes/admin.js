@@ -16,5 +16,7 @@ router.get('/transactions', adminController.getTransactions);
 router.get('/logs', adminController.getAdminLogs);
 router.get('/fraud-flags', adminController.getFraudFlags);
 router.patch('/fraud-flags/:flagId/status', adminController.updateFraudFlagStatus);
+router.get('/settings', adminController.getSettings);
+router.patch('/settings', adminController.updateSettings);
 
 module.exports = router;

@@ -6,282 +6,163 @@ const {
   walletTransactionRepository,
   notificationRepository,
 } = require('../repositories');
+const { requireUsdtSetting, SettingNotConfiguredError } = require('../services/pricing');
+const { getUsdtCompanyAccounting } = require('../services/accounting');
+const { getKesRate, describe } = require('../services/exchangeRate');
+const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
+const { validateTronAddress } = require('../utils/tronAddress');
 const logger = require('../utils/logger');
 
+const fail = (code, message, status = 400) => Object.assign(new Error(code), { code, userMessage: message, status });
+
+/**
+ * USDT (TRC20) withdrawal request. Recorded as PENDING only: no automated on-chain payout exists.
+ * All amounts are BigInt micro-USDT; balances are debited under a row lock.
+ */
 exports.requestWithdrawal = async (req, res) => {
   try {
     const user = req.user;
-    const userId = user.id || user._id;
-    const { amount } = req.body;
-    const reqAmount = parseFloat(amount);
+    const userId = user.id;
+
+    // Real-money guard: outside demo mode, requests are refused unless explicitly enabled.
+    if ((process.env.PAYMENTS_MODE || 'demo') !== 'demo' && process.env.WITHDRAWALS_ENABLED !== 'true') {
+      return res.status(403).json({ success: false, message: 'Withdrawals are currently disabled.' });
+    }
+
+    let reqMicro;
+    try { reqMicro = parseUsdt(req.body.amount); } catch (_) {
+      return res.status(400).json({ success: false, message: 'Enter a valid USDT amount (up to 6 decimals).' });
+    }
+    if (reqMicro <= 0n) return res.status(400).json({ success: false, message: 'Amount must be greater than zero.' });
 
     const settings = await systemSettingsRepository.getSettings();
-    const minWithdrawal = parseFloat(settings?.min_withdrawal || process.env.MIN_WITHDRAWAL || 100);
-
-    if (!reqAmount || reqAmount < minWithdrawal) {
-      return res.status(400).json({ success: false, message: `Minimum withdrawal is KES ${minWithdrawal}.` });
+    const minWithdrawal = parseUsdt(requireUsdtSetting(settings, 'usdt_min_withdrawal')); // throws if not approved yet
+    if (reqMicro < minWithdrawal) {
+      return res.status(400).json({ success: false, message: `Minimum withdrawal is ${formatUsdt(minWithdrawal)} USDT.` });
+    }
+    const feeMicro = settings.usdt_withdrawal_fee !== null ? parseUsdt(String(settings.usdt_withdrawal_fee)) : null;
+    if (feeMicro !== null && reqMicro <= feeMicro) {
+      return res.status(400).json({ success: false, message: `Amount must exceed the network fee of ${formatUsdt(feeMicro)} USDT.` });
     }
 
     const isAdmin = user.role === 'admin';
-
-    if (isAdmin) {
-      // ADMIN WITHDRAWAL LOGIC: Can withdraw from Referral Wallet + Company Revenue Balance
-      const withdrawal = await db.withTransaction(async (client) => {
-        const lockedAdmin = await userRepository.findByIdForUpdate(userId, client);
-        if (!lockedAdmin) throw new Error('USER_NOT_FOUND');
-
-        const adminReferralBalance = parseFloat(lockedAdmin.wallet_balance);
-
-        const regRes = await client.query(
-          "SELECT COUNT(*) AS count FROM transactions WHERE type = 'registration' AND status = 'completed'"
-        );
-        const completedCount = parseInt(regRes.rows[0].count, 10);
-        const companyRevenueGenerated = completedCount * 100.00;
-
-        const companyWdRes = await client.query(
-          "SELECT COALESCE(SUM(source_company_amount), 0) AS total FROM withdrawals WHERE status IN ('pending', 'approved', 'processed')"
-        );
-        const companyRevenueWithdrawn = parseFloat(companyWdRes.rows[0].total);
-        const companyRevenueBalance = Math.max(0, companyRevenueGenerated - companyRevenueWithdrawn);
-
-        const totalBusinessFunds = adminReferralBalance + companyRevenueBalance;
-
-        if (reqAmount > totalBusinessFunds) {
-          throw new Error('INSUFFICIENT_BUSINESS_FUNDS');
-        }
-
-        // Check pending withdrawal under lock
-        const userWithdrawals = await withdrawalRepository.findByUser(userId, 50, client);
-        const pendingExist = userWithdrawals.some((w) => w.status === 'pending');
-        if (pendingExist) {
-          throw new Error('PENDING_WITHDRAWAL_EXISTS');
-        }
-
-        let drawFromReferral = 0;
-        let drawFromCompany = 0;
-
-        if (adminReferralBalance >= reqAmount) {
-          drawFromReferral = reqAmount;
-          drawFromCompany = 0;
-        } else {
-          drawFromReferral = adminReferralBalance;
-          drawFromCompany = reqAmount - adminReferralBalance;
-        }
-
-        let updatedAdmin = lockedAdmin;
-        if (drawFromReferral > 0) {
-          updatedAdmin = await userRepository.updateWalletBalance(userId, -drawFromReferral, 0, 0, client);
-        }
-
-        const newWithdrawal = await withdrawalRepository.create(
-          {
-            userId,
-            amount: reqAmount,
-            phoneNumber: user.phone,
-            status: 'pending',
-            sourceReferralAmount: drawFromReferral,
-            sourceCompanyAmount: drawFromCompany,
-          },
-          client
-        );
-
-        await walletTransactionRepository.create(
-          {
-            userId,
-            type: 'withdrawal',
-            amount: -reqAmount,
-            description: `Admin business withdrawal (Referral: KES ${drawFromReferral}, Company: KES ${drawFromCompany})`,
-            reference: `wd_${newWithdrawal.id}`,
-            status: 'pending',
-            balanceAfter: parseFloat(updatedAdmin ? updatedAdmin.wallet_balance : 0),
-            relatedWithdrawalId: newWithdrawal.id,
-          },
-          client
-        );
-
-        await notificationRepository.create(
-          {
-            userId,
-            type: 'withdrawal_requested',
-            title: 'Admin Business Withdrawal Requested',
-            message: `Admin withdrawal request of KES ${reqAmount} logged.`,
-            metadata: { withdrawalId: newWithdrawal.id, amount: reqAmount },
-          },
-          client
-        );
-
-        return newWithdrawal;
-      });
-
-      return res.status(201).json({
-        success: true,
-        message: 'Admin withdrawal request submitted successfully.',
-        withdrawal: {
-          id: withdrawal.id,
-          _id: withdrawal.id,
-          user: userId,
-          amount: parseFloat(withdrawal.amount),
-          phoneNumber: withdrawal.phone_number,
-          status: withdrawal.status,
-          createdAt: withdrawal.created_at,
-        },
-      });
-    }
-
-    // MEMBER WITHDRAWAL LOGIC: Strict checks required
-    const minBalance = parseFloat(settings?.min_withdrawal_balance || process.env.MIN_WITHDRAWAL_BALANCE || 1500);
-    const minReferrals = parseInt(settings?.min_qualified_referrals || process.env.MIN_QUALIFIED_REFERRALS || 3, 10);
-    const maxDailyWithdrawal = parseFloat(settings?.max_daily_withdrawal || process.env.MAX_DAILY_WITHDRAWAL || 5000);
-    const maxWithdrawalsPerDay = parseInt(settings?.max_withdrawals_per_day || process.env.MAX_WITHDRAWALS_PER_DAY || 3, 10);
-
-    const walletBalance = user.walletBalance !== undefined ? user.walletBalance : parseFloat(user.wallet_balance);
-    const qualifiedReferralsCount =
-      user.qualifiedReferralsCount !== undefined
-        ? user.qualifiedReferralsCount
-        : parseInt(user.qualified_referrals_count, 10);
-    const isPaid = user.isPaid !== undefined ? user.isPaid : user.is_paid;
-
-    if (!isPaid || walletBalance < minBalance || qualifiedReferralsCount < minReferrals) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot withdraw yet. Need at least ${minReferrals} qualified referrals and KES ${minBalance} balance.`,
-        walletBalance,
-        qualifiedReferrals: qualifiedReferralsCount,
-      });
-    }
-
-    if (reqAmount > walletBalance) {
-      return res.status(400).json({ success: false, message: 'Insufficient wallet balance.' });
-    }
+    const maxPerDay = parseInt(settings.max_withdrawals_per_day, 10);
+    const minReferrals = parseInt(settings.min_qualified_referrals, 10);
+    const minBalance = settings.usdt_min_withdrawal_balance !== null ? parseUsdt(String(settings.usdt_min_withdrawal_balance)) : null;
+    const maxDaily = settings.usdt_max_daily_withdrawal !== null ? parseUsdt(String(settings.usdt_max_daily_withdrawal)) : null;
 
     const withdrawal = await db.withTransaction(async (client) => {
-      // Lock user row to prevent concurrent withdrawal submission races
-      const lockedUser = await userRepository.findByIdForUpdate(userId, client);
-      if (!lockedUser) throw new Error('USER_NOT_FOUND');
+      const locked = await userRepository.findByIdForUpdate(userId, client); // serialises concurrent requests per user
+      if (!locked) throw fail('USER_NOT_FOUND', 'User not found.', 404);
 
-      const currentBalance = parseFloat(lockedUser.wallet_balance);
-      if (reqAmount > currentBalance) {
-        throw new Error('INSUFFICIENT_BALANCE');
+      const address = locked.payout_address;
+      if (!address) throw fail('PAYOUT_ADDRESS_REQUIRED', 'Set your TRON (TRC20) payout address first.');
+      if (!validateTronAddress(address).valid) throw fail('PAYOUT_ADDRESS_INVALID', 'Your payout address is invalid. Update it first.');
+
+      const balance = parseUsdt(String(locked.wallet_balance));
+
+      if (!isAdmin) {
+        if (!locked.is_paid || parseInt(locked.qualified_referrals_count, 10) < minReferrals) {
+          throw fail('NOT_ELIGIBLE', `Cannot withdraw yet. You need at least ${minReferrals} qualified referrals.`);
+        }
+        if (minBalance !== null && balance < minBalance) {
+          throw fail('MIN_BALANCE', `A balance of at least ${formatUsdt(minBalance)} USDT is required to withdraw.`);
+        }
       }
 
-      // Check for pending withdrawal under lock
-      const userWithdrawals = await withdrawalRepository.findByUser(userId, 50, client);
-      const pendingExist = userWithdrawals.some((w) => w.status === 'pending');
-      if (pendingExist) {
-        throw new Error('PENDING_WITHDRAWAL_EXISTS');
+      const existing = await withdrawalRepository.findByUser(userId, 50, client);
+      if (existing.some((w) => w.status === 'pending')) throw fail('PENDING_WITHDRAWAL_EXISTS', 'You have a pending withdrawal request.');
+
+      const daily = await withdrawalRepository.getDailyWithdrawalStats(userId, client);
+      if (daily.dailyCount + 1 > maxPerDay) throw fail('MAX_DAILY_WITHDRAWALS_EXCEEDED', 'Maximum daily withdrawal count reached.');
+      if (maxDaily !== null) {
+        const used = parseUsdt(String(daily.dailyTotalExact));
+        if (used + reqMicro > maxDaily) throw fail('MAX_DAILY_AMOUNT_EXCEEDED', 'Maximum daily withdrawal amount exceeded.');
       }
 
-      // Enforce 24h daily rate limits under lock
-      const dailyStats = await withdrawalRepository.getDailyWithdrawalStats(userId, client);
-      if (dailyStats.dailyCount + 1 > maxWithdrawalsPerDay) {
-        throw new Error('MAX_DAILY_WITHDRAWALS_EXCEEDED');
+      // Funding: members use their referral wallet; admins may also draw on company revenue (existing dual-fund rule).
+      let fromReferral = reqMicro;
+      let fromCompany = 0n;
+      if (isAdmin) {
+        const acct = await getUsdtCompanyAccounting(client);
+        if (reqMicro > balance + acct.companyRevenueBalanceMicro) throw fail('INSUFFICIENT_BUSINESS_FUNDS', 'Insufficient total business funds available.');
+        fromReferral = reqMicro <= balance ? reqMicro : balance;
+        fromCompany = reqMicro - fromReferral;
+      } else if (reqMicro > balance) {
+        throw fail('INSUFFICIENT_BALANCE', 'Insufficient wallet balance.');
       }
-      if (dailyStats.dailyTotal + reqAmount > maxDailyWithdrawal) {
-        throw new Error('MAX_DAILY_AMOUNT_EXCEEDED');
+
+      let updated = locked;
+      if (fromReferral > 0n) {
+        updated = await userRepository.updateWalletBalance(userId, toUsdtString(-fromReferral), 0, 0, client);
       }
 
-      // Deduct from wallet: amountChange = -reqAmount
-      const updatedUser = await userRepository.updateWalletBalance(userId, -reqAmount, 0, 0, client);
+      const w = await withdrawalRepository.create({
+        userId, amount: toUsdtString(reqMicro), rail: 'usdt_trc20', currency: 'USDT', payoutAddressSnapshot: address,
+        status: 'pending', sourceReferralAmount: toUsdtString(fromReferral), sourceCompanyAmount: toUsdtString(fromCompany),
+        networkFee: feeMicro !== null ? toUsdtString(feeMicro) : null,
+      }, client);
 
-      const newWithdrawal = await withdrawalRepository.create(
-        {
-          userId,
-          amount: reqAmount,
-          phoneNumber: user.phone,
-          status: 'pending',
-          sourceReferralAmount: reqAmount,
-          sourceCompanyAmount: 0,
-        },
-        client
-      );
+      await walletTransactionRepository.create({
+        userId, type: 'withdrawal', amount: toUsdtString(-fromReferral),
+        description: isAdmin
+          ? `Admin business withdrawal (Referral: ${formatUsdt(fromReferral)} USDT, Company: ${formatUsdt(fromCompany)} USDT)`
+          : 'USDT withdrawal request created',
+        reference: `wd_${w.id}`, status: 'pending', balanceAfter: updated.wallet_balance, currency: 'USDT', relatedWithdrawalId: w.id,
+      }, client);
 
-      // Log to wallet ledger
-      await walletTransactionRepository.create(
-        {
-          userId,
-          type: 'withdrawal',
-          amount: -reqAmount,
-          description: 'Withdrawal request created',
-          reference: `wd_${newWithdrawal.id}`,
-          status: 'pending',
-          balanceAfter: parseFloat(updatedUser ? updatedUser.wallet_balance : 0),
-          relatedWithdrawalId: newWithdrawal.id,
-        },
-        client
-      );
-
-      // Send in-app notification
-      await notificationRepository.create(
-        {
-          userId,
-          type: 'withdrawal_requested',
-          title: 'Withdrawal Requested',
-          message: `Your withdrawal request of KES ${reqAmount} has been received.`,
-          metadata: { withdrawalId: newWithdrawal.id, amount: reqAmount },
-        },
-        client
-      );
-
-      return newWithdrawal;
+      await notificationRepository.create({
+        userId, type: 'withdrawal_requested', title: 'Withdrawal Requested',
+        message: `Your withdrawal request of ${formatUsdt(reqMicro)} USDT (TRC20) has been received.`,
+        metadata: { withdrawalId: w.id, amount: toUsdtString(reqMicro) },
+      }, client);
+      return w;
     });
 
+    const fx = await getKesRate();
     res.status(201).json({
       success: true,
-      message: 'Withdrawal request submitted. Admin will process within 24-48 hours.',
-      withdrawal: {
-        id: withdrawal.id,
-        _id: withdrawal.id,
-        user: userId,
-        amount: parseFloat(withdrawal.amount),
-        phoneNumber: withdrawal.phone_number,
-        status: withdrawal.status,
-        createdAt: withdrawal.created_at,
-      },
+      message: 'Withdrawal request submitted. It is pending admin approval.',
+      withdrawal: withdrawalView(withdrawal, fx),
     });
   } catch (error) {
-    if (error.message === 'INSUFFICIENT_BUSINESS_FUNDS') {
-      return res.status(400).json({ success: false, message: 'Insufficient total business funds available.' });
-    }
-    if (error.message === 'INSUFFICIENT_BALANCE') {
-      return res.status(400).json({ success: false, message: 'Insufficient wallet balance.' });
-    }
-    if (error.message === 'PENDING_WITHDRAWAL_EXISTS') {
-      return res.status(400).json({ success: false, message: 'You have a pending withdrawal request.' });
-    }
-    if (error.message === 'MAX_DAILY_WITHDRAWALS_EXCEEDED') {
-      return res.status(400).json({ success: false, message: 'Maximum daily withdrawal count reached.' });
-    }
-    if (error.message === 'MAX_DAILY_AMOUNT_EXCEEDED') {
-      return res.status(400).json({ success: false, message: 'Maximum daily withdrawal amount limit exceeded.' });
-    }
+    if (error.code && error.userMessage) return res.status(error.status).json({ success: false, code: error.code, message: error.userMessage });
+    if (error instanceof SettingNotConfiguredError) return res.status(503).json({ success: false, code: error.code, message: 'Withdrawals are not available yet: the minimum withdrawal has not been configured.' });
     logger.error('Withdrawal request error:', error);
     res.status(500).json({ success: false, message: 'Withdrawal request failed.' });
   }
 };
 
-
+function withdrawalView(w, fx) {
+  const fee = w.network_fee !== null && w.network_fee !== undefined ? parseUsdt(String(w.network_fee)) : null;
+  const gross = parseUsdt(String(w.amount));
+  return {
+    id: w.id,
+    _id: w.id,
+    user: w.user_id,
+    currency: w.currency,
+    rail: w.rail,
+    network: w.rail === 'usdt_trc20' ? 'TRC20' : null,
+    amount: describe(String(w.amount), w.currency === 'USDT' ? fx : null),
+    fee: fee !== null ? describe(toUsdtString(fee), fx) : null,
+    netAmount: describe(toUsdtString(fee !== null ? gross - fee : gross), fx),
+    payoutAddress: w.payout_address_snapshot || null,
+    phoneNumber: w.phone_number || null, // legacy rows only
+    status: w.status,
+    txHash: w.tx_hash || null,
+    adminNote: w.admin_note,
+    processedAt: w.processed_at,
+    createdAt: w.created_at,
+  };
+}
+exports.withdrawalView = withdrawalView;
 
 exports.getMyWithdrawals = async (req, res) => {
   try {
-    const userId = req.user.id || req.user._id;
-    const rawWithdrawals = await withdrawalRepository.findByUser(userId, 50);
-
-    const withdrawals = rawWithdrawals.map((w) => ({
-      id: w.id,
-      _id: w.id,
-      user: w.user_id,
-      amount: parseFloat(w.amount),
-      phoneNumber: w.phone_number,
-      status: w.status,
-      adminNote: w.admin_note,
-      processedAt: w.processed_at,
-      mpesaReceiptNumber: w.mpesa_receipt_number,
-      createdAt: w.created_at,
-    }));
-
-    res.json({ success: true, withdrawals });
+    const fx = await getKesRate();
+    const raw = await withdrawalRepository.findByUser(req.user.id, 50);
+    res.json({ success: true, withdrawals: raw.map((w) => withdrawalView(w, fx)) });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch withdrawals.' });
   }
 };
-

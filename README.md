@@ -1,217 +1,181 @@
-# Refrix — Referral Earnings Platform
+# Refrix — USDT (TRC20) Referral Earnings Platform
 
-A full-stack referral-based platform with M-Pesa Daraja integration, multi-level commission tracking, anti-fraud protection, and admin controls.
+A full-stack referral-earnings platform built for the Kenyan market. Refrix uses **USDT on TRON (TRC20)** as its sole payment, commission, accounting, and withdrawal currency, while showing approximate **KES** equivalents in the UI using a server-side exchange-rate service.
 
 ---
 
 ## Tech Stack
 
 | Layer | Technology |
-|-------|-----------|
-| Frontend | Next.js 14, Tailwind CSS, Zustand |
+|-------|------------|
+| Frontend | Next.js 14 (App Router), Tailwind CSS, Zustand, Axios |
 | Backend | Node.js, Express.js |
-| Database | MongoDB + Mongoose |
-| Payments | Safaricom M-Pesa Daraja API (STK Push) |
+| Database | Supabase PostgreSQL via raw `pg` (`db.withTransaction()`, `SELECT ... FOR UPDATE`) |
+| Payments & Accounting | USDT on TRON (TRC20) only |
+| Display FX Rate | Configurable server-side KES/USDT provider (`services/exchangeRate.js`) |
 | Auth | JWT + bcrypt |
+
+---
+
+## Confirmed Business & Financial Rules
+
+| Setting | Value | Notes |
+|---------|-------|-------|
+| Primary Accounting Currency | `USDT` (`NUMERIC(18,6)`) | Authoritative for all balances, ledgers, commissions, and payouts |
+| Display Currency | `KES` | Approximate reference only; never alters USDT balances or records |
+| Registration Fee | **4.00 USDT** | Fixed USDT amount (`system_settings.usdt_entry_amount`) |
+| Level 1 Referral Bonus (Direct) | **2.50 USDT** | Credited atomically after verified registration payment (`usdt_level1_reward`) |
+| Level 2 Referral Bonus (Indirect) | **1.00 USDT** | Credited atomically after verified registration payment (`usdt_level2_reward`) |
+| Max Commission Depth | 2 levels | No Level 3 rewards |
+| Minimum Withdrawal | Configurable (`usdt_min_withdrawal`) | Starts `NULL` until approved by the owner; user withdrawals stay blocked until set |
+| Payout Address | User's TRON (`TRC20`) address | Stored separately from platform deposit addresses (`users.payout_address`) |
+
+> **Legacy Data Policy:** Historical KES rows from the previous payment rail remain untouched in PostgreSQL for audit and accounting. They are never deleted, rewritten, or converted, and new USDT logic does not build on them.
 
 ---
 
 ## Project Structure
 
 ```
-refrix/
+Refrix/
 ├── backend/
 │   ├── src/
-│   │   ├── config/         # DB config
-│   │   ├── controllers/    # Route handlers
-│   │   ├── middleware/     # Auth, error handler
-│   │   ├── models/         # Mongoose schemas
-│   │   ├── routes/         # Express routes
-│   │   ├── services/       # M-Pesa, commissions
-│   │   └── utils/          # Logger, seed admin
+│   │   ├── config/
+│   │   │   ├── schema.sql
+│   │   │   └── migrations/
+│   │   │       ├── 002_crypto_usdt_trc20.sql
+│   │   │       └── 003_usdt_financial_settings.sql
+│   │   ├── controllers/    # Auth, payments, wallet, referrals, withdrawals, admin, notifications
+│   │   ├── db/             # PostgreSQL pool & withTransaction() helper
+│   │   ├── middleware/     # JWT protect/restrictTo, error handler
+│   │   ├── repositories/   # Raw pg repositories (accepting optional dbClient)
+│   │   ├── routes/         # Express routers
+│   │   ├── scripts/        # Schema/migration runners & offline verification scripts
+│   │   ├── services/       # accounting, commission, exchangeRate, paymentSettlement, pricing, usdtTrc20
+│   │   └── utils/          # money (BigInt micro-USDT), tronAddress (base58check), seedAdmin, logger
 │   ├── .env.example
 │   └── package.json
-└── frontend/
-    ├── app/                # Next.js App Router pages
-    │   ├── page.js         # Landing page
-    │   ├── auth/           # Login & Register
-    │   ├── dashboard/      # User dashboard
-    │   ├── referrals/      # Referral stats
-    │   ├── withdraw/       # Withdrawal page
-    │   └── admin/          # Admin panel
-    ├── components/         # Sidebar, shared UI
-    ├── lib/                # API client, Zustand store
-    └── package.json
+├── frontend/
+│   ├── app/                # Next.js App Router pages (/, auth, dashboard, referrals, withdraw, admin)
+│   ├── components/         # Sidebar, Money (USDT + approx KES), AddressQr, CryptoPaymentCard
+│   └── lib/                # api.js, store.js, qr.js, useConfig.js
+├── render.yaml
+└── vercel.json
 ```
 
 ---
 
-## Business Rules
+## Database Setup & Migrations (Supabase PostgreSQL)
 
-| Rule | Value |
-|------|-------|
-| Registration Fee | KES 500 |
-| Direct Referral (L1) | KES 300 |
-| 2nd Level (L2) | KES 100 |
-| Min Withdrawal Balance | KES 1,500 |
-| Min Qualified Referrals | 3 |
-| Max Commission Depth | 2 levels |
+Base schema is in [schema.sql](backend/src/config/schema.sql), followed by two additive, idempotent migrations:
 
----
-
-## Quick Start
-
-### 1. Clone the repo
-
-```bash
-git clone https://github.com/yourname/refrix.git
-cd refrix
-```
-
-### 2. Backend setup
-
-```bash
-cd backend
-cp .env.example .env
-# Edit .env with your credentials
-npm install
-npm run dev
-```
-
-### 3. Seed admin account
-
-```bash
-node src/utils/seedAdmin.js
-```
-
-### 4. Frontend setup
-
-```bash
-cd ../frontend
-cp .env.local.example .env.local
-# Edit .env.local
-npm install
-npm run dev
-```
-
-Frontend: http://localhost:3000  
-Backend: http://localhost:5000
-
----
-
-## M-Pesa Setup
-
-1. Create account at https://developer.safaricom.co.ke
-2. Create an app and get **Consumer Key** and **Consumer Secret**
-3. Get your **Lipa Na M-Pesa Passkey** from the test credentials
-4. For sandbox, use shortcode `174379`
-5. Set `MPESA_ENV=sandbox` for testing, `MPESA_ENV=production` for live
-6. Use **ngrok** for local callback URL testing:
+1. **Base schema** (fresh database only):
    ```bash
-   ngrok http 5000
-   # Set MPESA_CALLBACK_URL=https://<ngrok-url>/api/payments/callback
+   cd backend
+   node src/scripts/applySchema.js
+   ```
+2. **Migration 002** (`users.payout_address*`, `payout_address_changes`, `crypto_payment_sessions`, `crypto_transfers`, `rail`/`currency` columns, `system_settings` USDT/crypto columns):
+   ```bash
+   node src/scripts/applyCryptoMigration.js 002_crypto_usdt_trc20.sql
+   ```
+3. **Migration 003** (widens financial columns to `NUMERIC(18,6)`, drops legacy `amount >= 100` KES check on `withdrawals`, extends `system_settings` with FX metadata and optional USDT withdrawal limits, seeds confirmed `4.00` / `2.50` / `1.00` USDT where NULL while keeping `usdt_min_withdrawal` NULL):
+   ```bash
+   node src/scripts/applyCryptoMigration.js 003_usdt_financial_settings.sql
+   ```
+
+Both migration files can also be pasted directly into the Supabase SQL Editor.
+
+---
+
+## Environment Variables (`backend/.env`)
+
+See [backend/.env.example](backend/.env.example) for the complete list:
+
+- **Safety switches (defaults — do not flip until a real provider is wired and tested):**
+  - `PAYMENTS_MODE=demo`
+  - `WITHDRAWALS_ENABLED=false`
+- **Database & Auth:** `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`
+- **TRON / USDT Provider (required outside `demo` mode):**
+  - `TRON_PROVIDER`
+  - `TRON_PROVIDER_API_KEY`
+  - `CRYPTO_DEPOSIT_ADDRESS`
+  - `CRYPTO_WEBHOOK_SECRET`
+  - `USDT_TRON_CONTRACT_ADDRESS`
+  - `CRYPTO_CONFIRMATION_REQUIREMENT=19`
+- **Server-side KES Display Rate (display only):**
+  - `FX_RATE_URL`, `FX_RATE_JSON_PATH` (default `rates.KES`), `FX_RATE_INVERT`, `FX_RATE_API_KEY`, `FX_RATE_API_KEY_HEADER`, `FX_RATE_SOURCE_LABEL`, `FX_RATE_MIN`, `FX_RATE_MAX`, `FX_MAX_DEVIATION_PCT`
+  - `DEMO_USDT_KES_RATE` (used only in `demo` mode when `FX_RATE_URL` is unset; clearly labeled as a demo static rate)
+
+---
+
+## Running Locally (Demo Mode)
+
+1. **Backend:**
+   ```bash
+   cd backend
+   cp .env.example .env   # set DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+   npm install
+   npm run dev
+   ```
+   - In `PAYMENTS_MODE=demo`, `POST /api/payments/crypto/initiate` creates a simulated session with a well-formed fake TRON address and auto-confirms after ~15 seconds when polled via `GET /api/payments/crypto/status/:reference`.
+   - Simulated sessions are labeled `SIMULATED` in both API responses and UI banners and never represent real funds.
+
+2. **Frontend:**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   - Frontend runs at `http://localhost:3000` (set `NEXT_PUBLIC_API_URL=http://localhost:5000/api` if needed).
+
+3. **Offline Verification Scripts:**
+   ```bash
+   cd backend
+   node src/scripts/testCryptoBuildingBlocks.js
+   node src/scripts/testUsdtFinancials.js
+   node src/scripts/testEndToEndMocked.js
    ```
 
 ---
 
 ## API Endpoints
 
-### Auth
+### Auth (`/api/auth`)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/auth/register` | Register user |
-| POST | `/api/auth/login` | Login |
-| GET | `/api/auth/me` | Get current user |
+| POST | `/api/auth/register` | Register user + create pending L1/L2 referrals |
+| POST | `/api/auth/login` | Authenticate and return JWT + `payoutAddress` |
+| GET | `/api/auth/me` | Current user profile |
+| POST | `/api/auth/payout-address` | Validate & save user's TRON (TRC20) payout address (audit-logged) |
 
-### Payments
+### Payments & Wallet (`/api/payments`, `/api/wallet`)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/payments/initiate` | Trigger STK Push |
-| POST | `/api/payments/callback` | M-Pesa callback (webhook) |
-| GET | `/api/payments/query/:id` | Poll payment status |
-| GET | `/api/payments/my-transactions` | Transaction history |
+| GET | `/api/wallet/config` | Public USDT fee/reward/limit config + approximate KES FX rate |
+| GET | `/api/wallet/summary` | Authoritative USDT balance, L1/L2 earnings, pending withdrawals, ledger, approx KES |
+| POST | `/api/payments/crypto/initiate` | Idempotent crypto payment session creation (4.00 USDT) |
+| GET | `/api/payments/crypto/status/:reference` | Check/poll payment session status |
+| POST | `/api/payments/crypto/webhook` | Raw-body HMAC-SHA256 webhook receiver (mounted before `express.json()`) |
+| GET | `/api/payments/my-transactions` | User transaction history |
 
-### Referrals
+### Withdrawals & Admin (`/api/withdrawals`, `/api/admin`)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/referrals/my-referrals` | My referrals + stats |
-| GET | `/api/referrals/link` | Get referral link |
-
-### Withdrawals
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/withdrawals/request` | Request withdrawal |
-| GET | `/api/withdrawals/my-withdrawals` | Withdrawal history |
-
-### Admin (requires admin role)
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/admin/dashboard` | Platform stats |
-| GET | `/api/admin/users` | List users |
-| PATCH | `/api/admin/users/:id/ban` | Ban user |
-| PATCH | `/api/admin/users/:id/unban` | Unban user |
-| GET | `/api/admin/withdrawals` | Pending withdrawals |
-| PATCH | `/api/admin/withdrawals/:id/approve` | Approve withdrawal |
-| PATCH | `/api/admin/withdrawals/:id/reject` | Reject + refund |
-| GET | `/api/admin/transactions` | All transactions |
-| GET | `/api/admin/logs` | Admin activity logs |
+| POST | `/api/withdrawals/request` | Submit pending USDT TRC20 withdrawal (requires payout address & configured `usdt_min_withdrawal`) |
+| GET | `/api/withdrawals/my-withdrawals` | User withdrawal history |
+| GET | `/api/admin/dashboard` | USDT company revenue accounting (`collected - commissions paid`), admin referral wallet, dual-fund totals |
+| GET / PATCH | `/api/admin/settings` | View/update USDT fee, L1/L2 rewards, withdrawal limits, and crypto/FX parameters |
+| PATCH | `/api/admin/withdrawals/:id/approve` | Mark pending withdrawal approved with a 64-hex TRON `txHash` |
+| PATCH | `/api/admin/withdrawals/:id/reject` | Reject pending withdrawal and atomically refund referral wallet |
 
 ---
 
-## Deployment
+## Admin Accounting & Security Controls
 
-### Backend → Render or Railway
-
-1. Create a new **Web Service** on Render
-2. Set **Build Command**: `npm install`
-3. Set **Start Command**: `node src/server.js`
-4. Add all environment variables from `.env.example`
-5. After deploy, seed admin: `node src/utils/seedAdmin.js`
-
-### Frontend → Vercel
-
-1. Push to GitHub
-2. Import on vercel.com
-3. Set environment variables:
-   - `NEXT_PUBLIC_API_URL` = your backend URL + `/api`
-   - `NEXT_PUBLIC_APP_URL` = your Vercel URL
-4. Deploy
-
-### Database → MongoDB Atlas
-
-1. Create free cluster at cloud.mongodb.com
-2. Get connection string
-3. Set as `MONGODB_URI` in backend env
-
----
-
-## Anti-Fraud Features
-
-- ✅ Phone number uniqueness enforced at DB level
-- ✅ M-Pesa payment phone must match registered phone
-- ✅ Duplicate M-Pesa receipts rejected
-- ✅ Self-referral detection
-- ✅ Device fingerprint + IP address logged
-- ✅ Suspicious accounts flagged and visible in admin
-- ✅ Only verified paid users can generate referrals
-- ✅ Referral commissions require successful payment verification
-- ✅ Atomic transactions using Mongoose sessions
-
----
-
-## Security
-
-- JWT auth with 7-day expiry
-- bcrypt password hashing (12 rounds)
-- Rate limiting (100 req/15min global, 10 req/15min on auth)
-- Helmet.js security headers
-- CORS restricted to frontend origin
-- MongoDB sanitization (prevent NoSQL injection)
-- Input validation via express-validator
-- Environment variables for all secrets
-
----
-
-## License
-
-MIT
+- **Admin Company Revenue:** Computed dynamically from the USDT ledger (`completed usdt_trc20 registrations - completed USDT referral rewards - company revenue withdrawals`). Admin referral earnings stay separate in the admin's personal referral wallet, with dual-fund admin withdrawals supported under row locks.
+- **Exact Money Math:** All USDT amounts use `NUMERIC(18,6)` in PostgreSQL and `BigInt` micro-units (`utils/money.js`) in Node.js.
+- **Webhook & Settlement Security:**
+  - `POST /api/payments/crypto/webhook` is mounted before `express.json()` and verifies HMAC-SHA256 (`x-webhook-signature`) via `crypto.timingSafeEqual`.
+  - Settlement verifies token contract, TRC20 network, deposit address, exact `expected_amount`, expiry, and `CRYPTO_CONFIRMATION_REQUIREMENT`.
+  - `crypto_transfers.tx_hash` has a `UNIQUE` index (`ON CONFLICT DO NOTHING`) to stop duplicate processing and replay attacks; mismatched or replayed transfers trigger `fraud_flags` without crediting commissions.
+- **Rate Limits:** Dedicated rate limiters protect `/api/auth`, `/api/payments/crypto/initiate`, `/api/payments/crypto/status/:reference`, `/api/payments/crypto/webhook`, and `/api/withdrawals/request`.

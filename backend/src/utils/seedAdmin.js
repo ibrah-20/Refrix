@@ -21,8 +21,8 @@ const ensureAdminExists = async () => {
   // Ensure withdrawals table has source breakdown columns
   try {
     await db.query(`
-      ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS source_referral_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
-      ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS source_company_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+      ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS source_referral_amount NUMERIC(18, 6) NOT NULL DEFAULT 0.00;
+      ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS source_company_amount NUMERIC(18, 6) NOT NULL DEFAULT 0.00;
     `);
   } catch (err) {
     logger.error('Failed auto-migration for withdrawal source columns:', err);

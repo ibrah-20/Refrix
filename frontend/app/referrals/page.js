@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Users, Copy, CheckCircle, Clock, XCircle, TrendingUp } from 'lucide-react';
 import { referralAPI } from '../../lib/api';
 import useAuthStore from '../../lib/store';
+import Money, { FxNote } from '../../components/Money';
 import clsx from 'clsx';
 
 export default function ReferralsPage() {
@@ -58,15 +59,21 @@ export default function ReferralsPage() {
           { label: 'Total Referred', value: data?.stats?.total || 0, icon: Users, color: 'text-blue-400' },
           { label: 'Qualified', value: data?.stats?.qualified || 0, icon: CheckCircle, color: 'text-brand-400' },
           { label: 'Pending', value: data?.stats?.pending || 0, icon: Clock, color: 'text-yellow-400' },
-          { label: 'Total Earned', value: `KES ${(data?.stats?.totalCommissionEarned || 0).toLocaleString()}`, icon: TrendingUp, color: 'text-purple-400' },
+          {
+            label: 'Total Earned',
+            money: data?.stats?.totalCommission || { usdt: data?.stats?.totalCommissionEarned || '0.00', kesApprox: null },
+            icon: TrendingUp,
+            color: 'text-purple-400',
+          },
         ].map((s) => (
           <div key={s.label} className="card-hover">
             <s.icon className={`w-5 h-5 ${s.color} mb-2`} />
-            <p className="text-xl font-bold text-white">{s.value}</p>
-            <p className="text-slate-500 text-xs">{s.label}</p>
+            {s.money ? <Money amount={s.money} size="lg" /> : <p className="text-xl font-bold text-white">{s.value}</p>}
+            <p className="text-slate-500 text-xs mt-1">{s.label}</p>
           </div>
         ))}
       </div>
+      <FxNote fx={data?.fx} />
 
       {/* Referral link */}
       {user?.isPaid && (
@@ -135,10 +142,11 @@ export default function ReferralsPage() {
                       {r.status === 'rejected' && <span className="badge-red">Rejected</span>}
                     </td>
                     <td className="px-4 py-4">
-                      <span className={clsx('text-sm font-semibold',
-                        r.commissionPaid ? 'text-brand-400' : 'text-slate-500')}>
-                        {r.commissionPaid ? `+KES ${r.commissionAmount}` : '—'}
-                      </span>
+                      {r.commissionPaid ? (
+                        <Money amount={r.commission || { usdt: r.commissionAmount, kesApprox: null }} size="sm" sign="+" />
+                      ) : (
+                        <span className="text-sm font-semibold text-slate-500">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-4 text-xs text-slate-500">
                       {new Date(r.createdAt).toLocaleDateString()}

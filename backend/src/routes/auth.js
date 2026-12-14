@@ -24,6 +24,7 @@ router.post(
   authController.login
 );
 
+router.post('/payout-address', protect, authController.setPayoutAddress);
 router.get('/me', protect, authController.getMe);
 
 module.exports = router;

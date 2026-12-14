@@ -6,11 +6,14 @@ import toast from 'react-hot-toast';
 import { Eye, EyeOff, Zap, ArrowRight, Users } from 'lucide-react';
 import { authAPI } from '../../../lib/api';
 import useAuthStore from '../../../lib/store';
+import usePublicConfig from '../../../lib/useConfig';
+import Money, { FxNote } from '../../../components/Money';
 
 export default function RegisterPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setAuth } = useAuthStore();
+  const config = usePublicConfig();
 
   const [form, setForm] = useState({
     fullName: '',
@@ -91,10 +94,10 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label className="label">M-Pesa Phone Number *</label>
+            <label className="label">Phone Number *</label>
             <input name="phone" type="tel" value={form.phone} onChange={handleChange}
               className="input" placeholder="0712345678" required />
-            <p className="text-xs text-slate-500 mt-1">Must match the phone used for M-Pesa payment</p>
+            <p className="text-xs text-slate-500 mt-1">Used for account security. Payments are made in USDT (TRC20), not by phone.</p>
           </div>
 
           <div>
@@ -140,8 +143,9 @@ export default function RegisterPage() {
 
         <div className="mt-6 p-4 bg-yellow-500/5 border border-yellow-500/20 rounded-xl">
           <p className="text-xs text-yellow-400/80 text-center">
-            ⚠️ A KES 500 registration fee is required via M-Pesa to activate your account and start earning.
-          </p>
+            ⚠️ A one-time registration fee in USDT (TRON TRC20) is required to activate your account and start earning.</p>
+          <div className="mt-2"><Money amount={config?.registrationFee} size="md" /></div>
+          <div className="mt-1"><FxNote fx={config?.fx} /></div>
         </div>
       </div>
     </div>

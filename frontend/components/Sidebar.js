@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Users, Wallet, ArrowDownCircle, LogOut, Zap, Menu, X, Settings } from 'lucide-react';
 import useAuthStore from '../lib/store';
+import usePublicConfig from '../lib/useConfig';
 import { useState } from 'react';
 import clsx from 'clsx';
 
@@ -16,7 +17,12 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
+  const config = usePublicConfig();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const usdtBal = Number(user?.walletBalance || 0);
+  const kesRate = config?.fx?.kesPerUsdt ? Number(config.fx.kesPerUsdt) : null;
+  const kesApprox = kesRate ? Math.round(usdtBal * kesRate) : null;
 
   const handleLogout = () => {
     logout();
@@ -92,7 +98,10 @@ export default function Sidebar() {
           <div className="flex items-center justify-between px-2 mb-3">
             <div>
               <p className="text-xs text-slate-500">Wallet</p>
-              <p className="text-brand-400 font-bold">KES {(user?.walletBalance || 0).toLocaleString()}</p>
+              <p className="text-brand-400 font-bold">{usdtBal.toFixed(2)} USDT</p>
+              {kesApprox !== null && (
+                <p className="text-xs text-slate-400">≈ KES {kesApprox.toLocaleString()}</p>
+              )}
             </div>
             <Wallet className="w-5 h-5 text-slate-500" />
           </div>
@@ -113,7 +122,7 @@ export default function Sidebar() {
           <span className="font-bold text-white">Refrix</span>
         </Link>
         <div className="flex items-center gap-3">
-          <span className="text-brand-400 font-bold text-sm">KES {(user?.walletBalance || 0).toLocaleString()}</span>
+          <span className="text-brand-400 font-bold text-sm">{usdtBal.toFixed(2)} USDT</span>
           <button onClick={() => setMobileOpen(!mobileOpen)} className="text-slate-400 hover:text-white">
             {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>

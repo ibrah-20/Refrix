@@ -44,11 +44,8 @@ exports.protect = async (req, res, next) => {
       totalWithdrawn: parseFloat(userRow.total_withdrawn),
       qualifiedReferralsCount: parseInt(userRow.qualified_referrals_count, 10),
       createdAt: userRow.created_at,
-      canWithdraw() {
-        const minBalance = parseFloat(process.env.MIN_WITHDRAWAL_BALANCE || 1500);
-        const minReferrals = parseInt(process.env.MIN_QUALIFIED_REFERRALS || 3, 10);
-        return this.isPaid && this.walletBalance >= minBalance && this.qualifiedReferralsCount >= minReferrals;
-      },
+      payoutAddress: userRow.payout_address || null,
+      payoutAddressNetwork: userRow.payout_address_network || null,
     };
 
     req.user = user;

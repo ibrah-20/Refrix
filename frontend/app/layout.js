@@ -3,7 +3,7 @@ import { Toaster } from 'react-hot-toast';
 
 export const metadata = {
   title: 'Refrix — Earn by Referring',
-  description: 'Join Refrix and earn KES 300 for every direct referral. Real M-Pesa payouts.',
+  description: 'Join Refrix and earn 2.50 USDT on Level 1 and 1.00 USDT on Level 2 referrals. Paid in USDT (TRON TRC20).',
 };
 
 export default function RootLayout({ children }) {

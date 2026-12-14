@@ -116,6 +116,22 @@ const userRepository = {
     return res.rows[0] || null;
   },
 
+  async findByPayoutAddress(address, dbClient = db) {
+    const res = await dbClient.query('SELECT * FROM users WHERE payout_address = $1', [address]);
+    return res.rows[0] || null;
+  },
+
+  async setPayoutAddress(id, address, network = 'TRC20', verifiedAt = null, dbClient = db) {
+    const res = await dbClient.query(
+      `UPDATE users
+       SET payout_address = $2, payout_address_network = $3,
+           payout_address_verified_at = $4, payout_address_updated_at = NOW(), updated_at = NOW()
+       WHERE id = $1 RETURNING *`,
+      [id, address, network, verifiedAt]
+    );
+    return res.rows[0] || null;
+  },
+
   async findByIdForUpdate(id, dbClient = db) {
     const res = await dbClient.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [id]);
     return res.rows[0] || null;

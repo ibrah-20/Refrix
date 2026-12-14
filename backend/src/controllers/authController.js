@@ -104,7 +104,7 @@ exports.register = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Registration successful. Please complete payment of KES 500 to activate your account.',
+      message: 'Registration successful. Please pay the USDT (TRC20) registration fee to activate your account.',
       token,
       user: {
         id: user.id,
@@ -115,6 +115,7 @@ exports.register = async (req, res) => {
         isPaid: user.is_paid,
         walletBalance: parseFloat(user.wallet_balance),
         role: user.role,
+        payoutAddress: user.payout_address || null,
       },
     });
   } catch (error) {
@@ -160,6 +161,7 @@ exports.login = async (req, res) => {
         walletBalance: parseFloat(user.wallet_balance),
         qualifiedReferralsCount: parseInt(user.qualified_referrals_count, 10),
         role: user.role,
+        payoutAddress: user.payout_address || null,
       },
     });
   } catch (error) {
@@ -184,8 +186,46 @@ exports.getMe = async (req, res) => {
       totalWithdrawn: user.totalWithdrawn !== undefined ? user.totalWithdrawn : parseFloat(user.total_withdrawn),
       qualifiedReferralsCount: user.qualifiedReferralsCount !== undefined ? user.qualifiedReferralsCount : parseInt(user.qualified_referrals_count, 10),
       role: user.role,
+      payoutAddress: user.payoutAddress || user.payout_address || null,
       createdAt: user.createdAt || user.created_at,
     },
   });
 };
 
+
+// POST /api/auth/payout-address  - the user's own TRON address that withdrawals are sent TO.
+// Must never equal the platform's payment-receiving (deposit) address.
+exports.setPayoutAddress = async (req, res) => {
+  try {
+    const { validateTronAddress } = require('../utils/tronAddress');
+    const { DEMO_DEPOSIT_ADDRESS } = require('../services/usdtTrc20');
+    const address = typeof req.body.address === 'string' ? req.body.address.trim() : '';
+    const check = validateTronAddress(address);
+    if (!check.valid) return res.status(400).json({ success: false, message: `Invalid TRON address: ${check.reason}` });
+
+    const platformAddresses = [process.env.CRYPTO_DEPOSIT_ADDRESS, DEMO_DEPOSIT_ADDRESS, process.env.USDT_TRON_CONTRACT_ADDRESS].filter(Boolean);
+    if (platformAddresses.includes(address)) {
+      return res.status(400).json({ success: false, message: 'This is a platform address. Enter your own wallet address.' });
+    }
+
+    const result = await db.withTransaction(async (client) => {
+      const locked = await userRepository.findByIdForUpdate(req.user.id, client);
+      const pending = await client.query("SELECT 1 FROM withdrawals WHERE user_id = $1 AND status = 'pending' LIMIT 1", [locked.id]);
+      if (pending.rows.length) return { error: 'You cannot change your payout address while a withdrawal is pending.' };
+      const owner = await userRepository.findByPayoutAddress(address, client);
+      if (owner && owner.id !== locked.id) return { error: 'This address is already registered to another account.' };
+      if (locked.payout_address === address) return { user: locked };
+      const updated = await userRepository.setPayoutAddress(locked.id, address, 'TRC20', null, client);
+      await client.query(
+        'INSERT INTO payout_address_changes (user_id, old_address, new_address, ip_address) VALUES ($1, $2, $3, $4)',
+        [locked.id, locked.payout_address, address, (req.ip || '').slice(0, 45)]
+      );
+      return { user: updated };
+    });
+    if (result.error) return res.status(400).json({ success: false, message: result.error });
+    res.json({ success: true, payoutAddress: result.user.payout_address });
+  } catch (error) {
+    logger.error('Set payout address error:', error);
+    res.status(500).json({ success: false, message: 'Failed to save payout address.' });
+  }
+};

@@ -8,11 +8,15 @@ const {
 const db = require('../db');
 const logger = require('../utils/logger');
 
-const DIRECT_COMMISSION = parseInt(process.env.DIRECT_REFERRAL_COMMISSION) || 300;
-const SECOND_COMMISSION = parseInt(process.env.SECOND_LEVEL_COMMISSION) || 100;
+const { systemSettingsRepository } = require('../repositories');
+const { requireUsdtSetting } = require('./pricing');
+const { formatUsdt } = require('../utils/money');
 
 /**
- * Process commissions up to 2 levels for a newly qualified user
+ * Process commissions up to 2 levels for a newly qualified user.
+ * Amounts are fixed USDT values from system_settings (usdt_level1_reward / usdt_level2_reward).
+ * Throws (rolling back the caller's transaction) if a reward is not configured, so a payment is
+ * never marked complete with silently missing commissions.
  */
 const processCommissions = async (qualifiedUserId, dbClient = db) => {
   try {
@@ -21,6 +25,11 @@ const processCommissions = async (qualifiedUserId, dbClient = db) => {
       logger.info(`User ${qualifiedUserId} has no referrer. No commissions.`);
       return;
     }
+
+    const settings = await systemSettingsRepository.getSettings(dbClient);
+    const maxLevel = parseInt(settings.max_reward_level, 10);
+    const level1Reward = requireUsdtSetting(settings, 'usdt_level1_reward');
+    const level2Reward = requireUsdtSetting(settings, 'usdt_level2_reward');
 
     // Level 1: Direct referrer
     const level1Referrer = await userRepository.findById(qualifiedUser.referred_by_id, dbClient);
@@ -32,14 +41,15 @@ const processCommissions = async (qualifiedUserId, dbClient = db) => {
       return;
     }
 
-    // Pay level 1 commission
-    await _payCommission(level1Referrer, qualifiedUserId, 1, DIRECT_COMMISSION, dbClient);
+    if (maxLevel >= 1) {
+      await _payCommission(level1Referrer, qualifiedUserId, 1, level1Reward, dbClient);
+    }
 
-    // Level 2: Referrer's referrer
-    if (level1Referrer.referred_by_id) {
+    // Level 2: Referrer's referrer (there is no level 3)
+    if (maxLevel >= 2 && level1Referrer.referred_by_id) {
       const level2Referrer = await userRepository.findById(level1Referrer.referred_by_id, dbClient);
       if (level2Referrer && level2Referrer.id.toString() !== qualifiedUserId.toString()) {
-        await _payCommission(level2Referrer, qualifiedUserId, 2, SECOND_COMMISSION, dbClient);
+        await _payCommission(level2Referrer, qualifiedUserId, 2, level2Reward, dbClient);
       }
     }
   } catch (error) {
@@ -85,6 +95,7 @@ const _payCommission = async (referrer, refereeId, level, amount, dbClient = db)
       status: 'completed',
       description: `Level ${level} referral commission from user ${refereeId}`,
       phoneMatchVerified: true,
+      rail: 'usdt_trc20',
     },
     dbClient
   );
@@ -98,7 +109,8 @@ const _payCommission = async (referrer, refereeId, level, amount, dbClient = db)
       description: `Level ${level} referral commission`,
       reference: `comm_L${level}_${referrerId}_${refereeId}`,
       status: 'completed',
-      balanceAfter: parseFloat(updatedUser ? updatedUser.wallet_balance : 0),
+      balanceAfter: updatedUser ? updatedUser.wallet_balance : '0',
+      currency: 'USDT',
       relatedCommissionId: referral ? referral.id : null,
     },
     dbClient
@@ -110,13 +122,13 @@ const _payCommission = async (referrer, refereeId, level, amount, dbClient = db)
       userId: referrerId,
       type: 'reward_credited',
       title: 'Referral Reward Credited!',
-      message: `You earned KES ${amount} from a Level ${level} referral.`,
+      message: `You earned ${formatUsdt(amount)} USDT from a Level ${level} referral.`,
       metadata: { refereeId, level, amount },
     },
     dbClient
   );
 
-  logger.info(`Paid KES ${amount} level-${level} commission to user ${referrerId}`);
+  logger.info(`Paid ${amount} USDT level-${level} commission to user ${referrerId}`);
 };
 
 

@@ -23,6 +23,7 @@ const transactionRepository = {
       isSuspicious = false,
       suspiciousReason = null,
       rawCallbackData = null,
+      rail = 'usdt_trc20',
     } = txData;
 
     const sql = `
@@ -31,9 +32,9 @@ const transactionRepository = {
         mpesa_checkout_request_id, mpesa_merchant_request_id, mpesa_receipt_number,
         mpesa_transaction_date, mpesa_phone_used, phone_match_verified, phone_mismatch,
         description, ip_address, device_fingerprint, is_suspicious, suspicious_reason,
-        raw_callback_data
+        raw_callback_data, rail
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
       RETURNING *
     `;
 
@@ -55,6 +56,7 @@ const transactionRepository = {
       isSuspicious,
       suspiciousReason,
       rawCallbackData ? JSON.stringify(rawCallbackData) : null,
+      rail,
     ];
 
     const res = await dbClient.query(sql, params);
