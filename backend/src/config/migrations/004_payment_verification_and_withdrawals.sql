@@ -136,19 +136,19 @@ ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_status_check;
 ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_status_check
     CHECK (status IN ('pending', 'approved', 'processing', 'paid', 'rejected', 'processed'));
 
--- Align any legacy approved USDT withdrawals that already have a payout tx_hash
-UPDATE withdrawals
-SET status = 'paid',
-    paid_at = COALESCE(processed_at, updated_at, NOW())
-WHERE status = 'approved'
-  AND tx_hash IS NOT NULL;
-
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS processing_at TIMESTAMPTZ DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS rejection_reason TEXT DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128) DEFAULT NULL;
+
+-- Align any legacy approved USDT withdrawals that already have a payout tx_hash
+UPDATE withdrawals
+SET status = 'paid',
+    paid_at = COALESCE(processed_at, updated_at, NOW())
+WHERE status = 'approved'
+  AND tx_hash IS NOT NULL;
 
 ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_usdt_min_amount;
 ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_usdt_min_amount

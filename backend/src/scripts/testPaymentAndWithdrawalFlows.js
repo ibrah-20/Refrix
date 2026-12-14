@@ -720,6 +720,10 @@ function buildMultipart(fields, file) {
   assert.ok(migSql.includes('idx_withdrawals_one_active_per_user'));
   assert.ok(migSql.includes('amount >= 15.000000'));
   assert.ok(migSql.includes(DEFAULT_PLATFORM_DEPOSIT_ADDRESS), 'Migration 004 must seed official platform deposit address');
+  assert.ok(
+    migSql.indexOf('ADD COLUMN IF NOT EXISTS paid_at') < migSql.indexOf("SET status = 'paid'"),
+    'paid_at column must be added before UPDATE withdrawals SET status = paid'
+  );
 
   // Platform deposit resolution defaults to TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26 and honors admin override
   const prevEnvDeposit = process.env.CRYPTO_DEPOSIT_ADDRESS;
