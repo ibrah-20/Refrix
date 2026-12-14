@@ -47,7 +47,7 @@ function isTokenIssuedBeforePasswordChange(decoded, userRow) {
   if (!userRow.password_changed_at || !decoded?.iat) return false;
   const changedAtMs = new Date(userRow.password_changed_at).getTime();
   if (Number.isNaN(changedAtMs)) return false;
-  return decoded.iat * 1000 < changedAtMs - 1000;
+  return decoded.iat < Math.floor(changedAtMs / 1000);
 }
 
 exports.protect = async (req, res, next) => {

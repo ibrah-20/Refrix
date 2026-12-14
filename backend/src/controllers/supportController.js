@@ -3,6 +3,7 @@ const { validationResult } = require('express-validator');
 const { supportTicketRepository, notificationRepository } = require('../repositories');
 const emailService = require('../services/emailService');
 const { getSupportEmail, SUPPORT_CATEGORY_LABELS } = require('../services/emailTemplates');
+const { isValidUuid } = require('../utils/validators');
 const logger = require('../utils/logger');
 
 const SUPPORT_CATEGORIES = Object.keys(SUPPORT_CATEGORY_LABELS);
@@ -56,7 +57,10 @@ exports.submitTicket = async (req, res) => {
 
     const authUser = req.user || null;
     const rawName = sanitizePlainText(req.body.name || authUser?.fullName || '', 120);
-    const rawEmail = sanitizePlainText(req.body.email || authUser?.email || '', 255).toLowerCase();
+    // Lock email to authenticated user's verified account email to prevent third-party inbox spoofing.
+    const rawEmail = authUser?.email
+      ? String(authUser.email).toLowerCase().trim()
+      : sanitizePlainText(req.body.email || '', 255).toLowerCase();
     const category = String(req.body.category || '').trim();
     const subject = sanitizePlainText(req.body.subject, 200);
     const message = sanitizePlainText(req.body.message, 5000);
@@ -145,6 +149,9 @@ exports.getMyTickets = async (req, res) => {
 
 exports.getMyTicketById = async (req, res) => {
   try {
+    if (!isValidUuid(req.params.ticketId)) {
+      return res.status(400).json({ success: false, message: 'Invalid support ticket ID.' });
+    }
     const userId = req.user.id || req.user._id;
     const ticket = await supportTicketRepository.findById(req.params.ticketId);
     if (!ticket || ticket.user_id !== userId) {

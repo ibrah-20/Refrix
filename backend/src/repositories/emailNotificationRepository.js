@@ -72,6 +72,22 @@ const emailNotificationRepository = {
     return res.rows[0] || null;
   },
 
+  async claimForRetry(id, dbClient = db) {
+    const res = await dbClient.query(
+      `UPDATE email_notifications
+       SET status = 'pending',
+           attempts = attempts + 1,
+           last_attempt_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+         AND status = 'failed'
+         AND can_retry = true
+       RETURNING *`,
+      [id]
+    );
+    return res.rows[0] || null;
+  },
+
   async markFailed(id, { errorMessage, attempts }, dbClient = db) {
     const res = await dbClient.query(
       `UPDATE email_notifications
@@ -81,6 +97,7 @@ const emailNotificationRepository = {
            last_attempt_at = NOW(),
            updated_at = NOW()
        WHERE id = $1
+         AND status != 'sent'
        RETURNING *`,
       [id, errorMessage ? String(errorMessage).slice(0, 2000) : 'Email delivery failed', typeof attempts === 'number' ? attempts : null]
     );

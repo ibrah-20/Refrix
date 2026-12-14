@@ -32,13 +32,13 @@ const ensureAdminExists = async () => {
 
   if (existing) {
     if (existing.role === 'admin') {
-      if (!existing.referral_code || !existing.is_paid || existing.account_status !== 'active') {
+      if (!existing.referral_code || !existing.is_paid || existing.account_status !== 'active' || !existing.email_verified) {
         let code = existing.referral_code || nanoid(8).toUpperCase();
         await db.query(
-          "UPDATE users SET referral_code = $1, is_paid = true, account_status = 'active', activated_at = COALESCE(activated_at, NOW()), updated_at = NOW() WHERE id = $2",
+          "UPDATE users SET referral_code = $1, is_paid = true, account_status = 'active', activated_at = COALESCE(activated_at, NOW()), email_verified = true, email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $2",
           [code, existing.id]
         );
-        logger.info(`[ADMIN INITIALIZATION] Repaired missing referral code / active status for admin: ${adminEmail}`);
+        logger.info(`[ADMIN INITIALIZATION] Repaired missing referral code / active or verified status for admin: ${adminEmail}`);
       } else {
         logger.info(`[ADMIN INITIALIZATION] Admin account already exists: ${adminEmail}`);
       }
@@ -64,6 +64,7 @@ const ensureAdminExists = async () => {
     accountStatus: 'active',
     activatedAt: new Date(),
   });
+  await userRepository.markEmailVerified(newAdmin.id);
 
   logger.info(`[ADMIN INITIALIZATION] Admin account created successfully: ${adminEmail}`);
   return { status: 'created', email: adminEmail, id: newAdmin.id };

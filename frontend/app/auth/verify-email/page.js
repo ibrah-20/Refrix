@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Zap, CheckCircle, XCircle, ArrowRight } from 'lucide-react';
@@ -15,6 +15,7 @@ function VerifyEmailContent() {
   const [status, setStatus] = useState('verifying'); // verifying | success | error
   const [message, setMessage] = useState('');
   const [verifiedUser, setVerifiedUser] = useState(null);
+  const submittedTokenRef = useRef('');
 
   useEffect(() => {
     let alive = true;
@@ -23,6 +24,11 @@ function VerifyEmailContent() {
       setMessage('Missing email verification token. Please open the link from your verification email.');
       return;
     }
+
+    if (submittedTokenRef.current === token) {
+      return;
+    }
+    submittedTokenRef.current = token;
 
     authAPI
       .verifyEmail(token)

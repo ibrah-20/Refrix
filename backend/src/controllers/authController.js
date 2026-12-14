@@ -338,22 +338,25 @@ exports.forgotPassword = async (req, res) => {
     const user = await userRepository.findByEmail(email);
 
     if (user && !user.is_banned) {
-      try {
-        const ip = req.ip || req.headers['x-forwarded-for'] || null;
-        const issued = await issueAuthToken({
-          userId: user.id,
-          purpose: 'password_reset',
-          ttlMinutes: PASSWORD_RESET_TTL_MINUTES,
-          requestedIp: ip,
-        });
-        await emailService.sendPasswordResetEmail(user, {
-          tokenId: issued.record?.id,
-          rawToken: issued.rawToken,
-          expiresMinutes: PASSWORD_RESET_TTL_MINUTES,
-        });
-      } catch (err) {
-        logger.error(`[AUTH] Failed password reset dispatch for ${email}: ${err.message}`);
-      }
+      const ip = req.ip || req.headers['x-forwarded-for'] || null;
+      // Dispatch asynchronously so response latency does not reveal whether the email exists.
+      setImmediate(async () => {
+        try {
+          const issued = await issueAuthToken({
+            userId: user.id,
+            purpose: 'password_reset',
+            ttlMinutes: PASSWORD_RESET_TTL_MINUTES,
+            requestedIp: ip,
+          });
+          await emailService.sendPasswordResetEmail(user, {
+            tokenId: issued.record?.id,
+            rawToken: issued.rawToken,
+            expiresMinutes: PASSWORD_RESET_TTL_MINUTES,
+          });
+        } catch (err) {
+          logger.error(`[AUTH] Failed password reset dispatch for ${email}: ${err.message}`);
+        }
+      });
     }
 
     return res.json({ success: true, message: neutralMessage });
@@ -515,6 +518,10 @@ exports.verifyEmail = async (req, res) => {
         return { error: 'Verification link is invalid.', code: 'TOKEN_INVALID', status: 400 };
       }
       if (tokenRow.used_at) {
+        const existingUser = await userRepository.findById(tokenRow.user_id, client);
+        if (existingUser && existingUser.email_verified) {
+          return { user: existingUser, alreadyVerified: true };
+        }
         return { error: 'This verification link has already been used.', code: 'TOKEN_USED', status: 400 };
       }
       if (new Date(tokenRow.expires_at).getTime() <= Date.now()) {
@@ -557,7 +564,12 @@ exports.verifyEmail = async (req, res) => {
     const formatted = formatUserResponse(outcome.user);
     return res.json({
       success: true,
-      message: formatted.isPaid
+      alreadyVerified: !!outcome.alreadyVerified,
+      message: outcome.alreadyVerified
+        ? formatted.isPaid
+          ? 'Your email address is already confirmed.'
+          : 'Your email address is already confirmed. Your account remains pending registration payment verification until an administrator verifies your payment.'
+        : formatted.isPaid
         ? 'Email address confirmed successfully.'
         : 'Email address confirmed! Your account remains pending registration payment verification until an administrator verifies your payment.',
       user: formatted,

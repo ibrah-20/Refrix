@@ -19,6 +19,7 @@ const supportRoutes = require('./routes/support');
 
 const { ensureMigrationsApplied } = require('./utils/ensureMigrations');
 const { ensureAdminExists } = require('./utils/seedAdmin');
+const { getAppUrl, warnIfMissingProductionFrontendUrl } = require('./utils/appUrl');
 
 const app = express();
 
@@ -28,10 +29,10 @@ app.set('trust proxy', 1);
 // Security headers
 app.use(helmet());
 
-// CORS
+// CORS (normalized origin strips trailing slashes so exact origin matches browser header)
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    origin: getAppUrl(),
     credentials: true,
   })
 );
@@ -113,6 +114,8 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
+  warnIfMissingProductionFrontendUrl(logger);
+
   try {
     await ensureMigrationsApplied();
   } catch (err) {

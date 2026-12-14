@@ -221,43 +221,56 @@ async function retryNotification(notificationId) {
     err.status = 400;
     throw err;
   }
+  if (row.status === 'pending') {
+    const err = new Error('A delivery attempt for this notification is already in progress.');
+    err.status = 409;
+    throw err;
+  }
+
+  // Atomically claim the failed row so concurrent admin retry clicks cannot double-send.
+  const claimed = await emailNotificationRepository.claimForRetry(notificationId);
+  if (!claimed) {
+    const err = new Error('This notification was already sent or is currently being retried.');
+    err.status = 409;
+    throw err;
+  }
 
   const parsedData =
-    row.template_data && typeof row.template_data === 'string'
-      ? JSON.parse(row.template_data)
-      : row.template_data || {};
+    claimed.template_data && typeof claimed.template_data === 'string'
+      ? JSON.parse(claimed.template_data)
+      : claimed.template_data || {};
 
-  const rendered = renderTemplate(row.notification_type, {
+  const rendered = renderTemplate(claimed.notification_type, {
     ...parsedData,
     support_email: parsedData.support_email || getSupportEmail(),
   });
 
-  const nextAttemptNumber = (Number(row.attempts) || 0) + 1;
+  const currentAttemptNumber = Number(claimed.attempts) || 1;
   const delivery = await attemptDelivery(
     {
-      to: row.recipient_email,
+      to: claimed.recipient_email,
       subject: rendered.subject,
       html: rendered.html,
       text: rendered.text,
-      replyTo: row.reply_to || getSupportEmail(),
-      idempotencyKey: `${row.idempotency_key}:retry:${nextAttemptNumber}`,
+      replyTo: claimed.reply_to || getSupportEmail(),
+      idempotencyKey: `${claimed.idempotency_key}:retry:${currentAttemptNumber}`,
     },
     1
   );
 
   if (delivery.ok) {
-    const updated = await emailNotificationRepository.markSent(row.id, {
+    const updated = await emailNotificationRepository.markSent(claimed.id, {
       providerMessageId: delivery.providerMessageId,
-      attempts: nextAttemptNumber,
+      attempts: currentAttemptNumber,
     });
-    return { status: 'sent', notification: updated };
+    return { status: 'sent', notification: updated || claimed };
   }
 
-  const updated = await emailNotificationRepository.markFailed(row.id, {
+  const updated = await emailNotificationRepository.markFailed(claimed.id, {
     errorMessage: delivery.errorMessage,
-    attempts: nextAttemptNumber,
+    attempts: currentAttemptNumber,
   });
-  return { status: 'failed', error: delivery.errorMessage, notification: updated };
+  return { status: 'failed', error: delivery.errorMessage, notification: updated || claimed };
 }
 
 // ---- Domain Event Helpers ---------------------------------------------------

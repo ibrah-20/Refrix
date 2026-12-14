@@ -1,6 +1,7 @@
 const { userRepository, referralRepository } = require('../repositories');
 const { parseUsdt, formatUsdt } = require('../utils/money');
 const { getKesRate, describe } = require('../services/exchangeRate');
+const { getAppUrl } = require('../utils/appUrl');
 
 // Get user's referrals
 exports.getMyReferrals = async (req, res) => {
@@ -70,7 +71,7 @@ exports.getMyReferrals = async (req, res) => {
 
 // Get referral link (activated users & admins only)
 exports.getReferralLink = async (req, res) => {
-  const baseUrl = process.env.FRONTEND_URL || 'https://refrix.com';
+  const baseUrl = getAppUrl();
   const isActivated =
     req.user.role === 'admin' || (req.user.accountStatus === 'active' && req.user.isPaid);
   const referralCode = isActivated ? req.user.referralCode || req.user.referral_code : null;

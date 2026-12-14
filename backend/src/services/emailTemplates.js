@@ -1,3 +1,5 @@
+const { getAppUrl } = require('../utils/appUrl');
+
 const COMPANY_NAME = 'Refrix';
 const DEFAULT_SUPPORT_EMAIL = 'refrixworld@gmail.com';
 
@@ -33,11 +35,6 @@ const SUPPORT_CATEGORY_LABELS = {
 
 function getSupportEmail() {
   return (process.env.COMPANY_EMAIL || DEFAULT_SUPPORT_EMAIL).trim();
-}
-
-function getAppUrl() {
-  const raw = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  return String(raw).trim().replace(/\/+$/, '');
 }
 
 function escapeHtml(value) {

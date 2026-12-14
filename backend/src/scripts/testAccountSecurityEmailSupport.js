@@ -47,6 +47,7 @@ const withdrawalController = require('../controllers/withdrawalController');
 const adminController = require('../controllers/adminController');
 const notificationController = require('../controllers/notificationController');
 const supportController = require('../controllers/supportController');
+const { getAppUrl } = require('../utils/appUrl');
 const { encodeTronAddress } = require('../utils/tronAddress');
 const { parseUsdt, toUsdtString } = require('../utils/money');
 const { DEFAULT_USDT_TRC20_CONTRACT, DEFAULT_PLATFORM_DEPOSIT_ADDRESS } = require('../services/tronVerification');
@@ -98,10 +99,11 @@ function mockRes() {
   };
 
   let idSeq = 1;
-  const nextId = (prefix) => `${prefix}_${idSeq++}`;
+  const nextId = () => crypto.randomUUID();
+  const adminUuid = '00000000-0000-4000-8000-000000000001';
 
-  state.users.admin1 = {
-    id: 'admin1',
+  state.users[adminUuid] = {
+    id: adminUuid,
     full_name: 'Refrix Admin',
     email: 'admin@refrix.test',
     phone: '254700000001',
@@ -286,8 +288,17 @@ function mockRes() {
     row.sent_at = row.sent_at || new Date();
     return row;
   };
+  emailNotificationRepository.claimForRetry = async (id) => {
+    const row = state.emailLogs[id];
+    if (!row || row.status !== 'failed' || row.can_retry === false) return null;
+    row.status = 'pending';
+    row.attempts = (Number(row.attempts) || 0) + 1;
+    row.last_attempt_at = new Date();
+    return row;
+  };
   emailNotificationRepository.markFailed = async (id, { errorMessage, attempts }) => {
     const row = state.emailLogs[id];
+    if (!row || row.status === 'sent') return null;
     row.status = 'failed';
     row.error_message = errorMessage;
     row.attempts = attempts;
@@ -537,6 +548,13 @@ function mockRes() {
   assert.strictEqual(alice.email_verified, true);
   assert.strictEqual(alice.account_status, 'pending_payment', 'email verification must NOT activate unpaid account');
 
+  // Re-submitting / refreshing with the same verification token is idempotent (200 alreadyVerified)
+  const verifyReloadRes = mockRes();
+  await authController.verifyEmail({ body: { token: verifyMatch[1] }, query: {} }, verifyReloadRes);
+  assert.strictEqual(verifyReloadRes.statusCode, 200);
+  assert.strictEqual(verifyReloadRes.body.alreadyVerified, true);
+  assert.strictEqual(alice.account_status, 'pending_payment');
+
   // ---- 2. Forgot Password & Reset Password Flow ----------------------------
   // Non-existing email still gets neutral 200
   const fpUnknown = mockRes();
@@ -547,6 +565,9 @@ function mockRes() {
   await authController.forgotPassword({ body: { email: 'alice@refrix.test' }, ip: '127.0.0.1', headers: {} }, fpValid);
   assert.strictEqual(fpValid.statusCode, 200);
   assert.strictEqual(fpUnknown.body.message, fpValid.body.message, 'Must prevent email enumeration');
+
+  // Wait briefly for setImmediate async password-reset dispatch to complete
+  await new Promise((r) => setTimeout(r, 40));
 
   const resetEmail = sentEmails.filter((e) => e.subject.includes('Reset Your Refrix Password')).pop();
   assert(resetEmail, 'password_reset email must be sent');
@@ -598,8 +619,8 @@ function mockRes() {
   assert.strictEqual(expRes.statusCode, 400);
   assert.strictEqual(expRes.body.code, 'TOKEN_EXPIRED');
 
-  // Old JWT invalidated after password change (simulate iat 5s before password_changed_at)
-  const oldIatSec = Math.floor((alice.password_changed_at.getTime() - 5000) / 1000);
+  // Old JWT invalidated after password change (simulate iat 1s before password_changed_at)
+  const oldIatSec = Math.floor(alice.password_changed_at.getTime() / 1000) - 1;
   const staleJwt = jwt.sign({ id: alice.id, iat: oldIatSec }, process.env.JWT_SECRET, { expiresIn: '7d' });
   const staleRes = mockRes();
   let nextCalled = false;
@@ -634,7 +655,7 @@ function mockRes() {
 
   const rejPay = mockRes();
   await adminController.rejectRegistrationPayment(
-    { user: state.users.admin1, params: { paymentId: sub1.body.payment.id }, body: { reason: 'TXID screenshot blurry' }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { paymentId: sub1.body.payment.id }, body: { reason: 'TXID screenshot blurry' }, ip: '127.0.0.1' },
     rejPay
   );
   assert.strictEqual(rejPay.statusCode, 200);
@@ -669,7 +690,7 @@ function mockRes() {
   };
   const appPay = mockRes();
   await adminController.approveRegistrationPayment(
-    { user: state.users.admin1, params: { paymentId: sub2.body.payment.id }, body: { verificationChecklist: fullChecklist }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { paymentId: sub2.body.payment.id }, body: { verificationChecklist: fullChecklist }, ip: '127.0.0.1' },
     appPay
   );
   assert.strictEqual(appPay.statusCode, 200, 'Payment approval must succeed even when email provider fails');
@@ -681,21 +702,55 @@ function mockRes() {
   );
   assert(failedPaymentEmail, 'Failed payment_verified email must be logged');
 
-  // Recover Resend and retry failed email via admin endpoint
+  // Concurrent admin retries on the same failed email: only ONE send executes, second gets 409
   shouldFailTransport = false;
-  const retryRes = mockRes();
-  await adminController.retryEmailNotification(
-    { user: state.users.admin1, params: { notificationId: failedPaymentEmail.id }, ip: '127.0.0.1' },
-    retryRes
-  );
-  assert.strictEqual(retryRes.statusCode, 200);
+  const retryCountBefore = sentEmails.length;
+  emailService.setEmailTransport(async (payload) => {
+    await new Promise((r) => setTimeout(r, 25));
+    const id = `re_msg_${sentEmails.length + 1}`;
+    sentEmails.push({ ...payload, id });
+    return { providerMessageId: id };
+  });
+  const retryRes1 = mockRes();
+  const retryRes2 = mockRes();
+  await Promise.all([
+    adminController.retryEmailNotification(
+      { user: state.users[adminUuid], params: { notificationId: failedPaymentEmail.id }, ip: '127.0.0.1' },
+      retryRes1
+    ),
+    adminController.retryEmailNotification(
+      { user: state.users[adminUuid], params: { notificationId: failedPaymentEmail.id }, ip: '127.0.0.1' },
+      retryRes2
+    ),
+  ]);
+  const statuses = [retryRes1.statusCode, retryRes2.statusCode].sort();
+  assert.deepStrictEqual(statuses, [200, 409], 'Concurrent retry must succeed once and reject duplicate with 409');
+  assert.strictEqual(sentEmails.length, retryCountBefore + 1, 'Concurrent retry must only send one email');
   assert.strictEqual(failedPaymentEmail.status, 'sent');
+
+  // markFailed must never overwrite an already-sent row
+  const overwriteRes = await emailNotificationRepository.markFailed(failedPaymentEmail.id, {
+    errorMessage: 'Late failure should be ignored',
+    attempts: 99,
+  });
+  assert.strictEqual(overwriteRes, null);
+  assert.strictEqual(failedPaymentEmail.status, 'sent');
+
+  // Restore fast test transport
+  emailService.setEmailTransport(async (payload) => {
+    if (shouldFailTransport) {
+      throw new Error('Simulated Resend 503 outage');
+    }
+    const id = `re_msg_${sentEmails.length + 1}`;
+    sentEmails.push({ ...payload, id });
+    return { providerMessageId: id };
+  });
 
   // Duplicate approval attempt rejected, zero extra emails
   const beforeCount = sentEmails.length;
   const dupApp = mockRes();
   await adminController.approveRegistrationPayment(
-    { user: state.users.admin1, params: { paymentId: sub2.body.payment.id }, body: { verificationChecklist: fullChecklist }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { paymentId: sub2.body.payment.id }, body: { verificationChecklist: fullChecklist }, ip: '127.0.0.1' },
     dupApp
   );
   assert.strictEqual(dupApp.statusCode, 400);
@@ -716,7 +771,7 @@ function mockRes() {
   assert(sentEmails.some((e) => e.subject.includes('Withdrawal Request Received')));
 
   const wdApprove = mockRes();
-  await adminController.approveWithdrawal({ user: state.users.admin1, params: { withdrawalId: wdId }, body: {}, ip: '127.0.0.1' }, wdApprove);
+  await adminController.approveWithdrawal({ user: state.users[adminUuid], params: { withdrawalId: wdId }, body: {}, ip: '127.0.0.1' }, wdApprove);
   assert.strictEqual(wdApprove.statusCode, 200);
   const wdApproveEmail = sentEmails.find((e) => e.subject.includes('Withdrawal Approved'));
   assert(wdApproveEmail);
@@ -726,14 +781,14 @@ function mockRes() {
   );
 
   const wdProc = mockRes();
-  await adminController.markWithdrawalProcessing({ user: state.users.admin1, params: { withdrawalId: wdId }, body: {}, ip: '127.0.0.1' }, wdProc);
+  await adminController.markWithdrawalProcessing({ user: state.users[adminUuid], params: { withdrawalId: wdId }, body: {}, ip: '127.0.0.1' }, wdProc);
   assert.strictEqual(wdProc.statusCode, 200);
   assert(sentEmails.some((e) => e.subject.includes('Withdrawal Processing')));
 
   const payoutTxid = 'c'.repeat(64);
   const wdPaid = mockRes();
   await adminController.markWithdrawalPaid(
-    { user: state.users.admin1, params: { withdrawalId: wdId }, body: { paymentConfirmed: true, txHash: payoutTxid }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { withdrawalId: wdId }, body: { paymentConfirmed: true, txHash: payoutTxid }, ip: '127.0.0.1' },
     wdPaid
   );
   assert.strictEqual(wdPaid.statusCode, 200);
@@ -751,21 +806,21 @@ function mockRes() {
   assert.strictEqual(wdReq2Funded.statusCode, 201);
   const wdReject = mockRes();
   await adminController.rejectWithdrawal(
-    { user: state.users.admin1, params: { withdrawalId: wdReq2Funded.body.withdrawal.id }, body: { reason: 'Verify wallet tag' }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { withdrawalId: wdReq2Funded.body.withdrawal.id }, body: { reason: 'Verify wallet tag' }, ip: '127.0.0.1' },
     wdReject
   );
   assert.strictEqual(wdReject.statusCode, 200);
   const wdRejEmail = sentEmails.find((e) => e.subject.includes('Withdrawal Rejected'));
   assert(wdRejEmail && wdRejEmail.text.includes('Verify wallet tag'));
 
-  // ---- 5. Customer Support System & XSS Escaping & Ownership ----------------
+  // ---- 5. Customer Support System & XSS Escaping & Email Lock & Ownership ---
   const supRes = mockRes();
   await supportController.submitTicket(
     {
       user: { id: alice.id, fullName: alice.full_name, email: alice.email },
       body: {
         name: alice.full_name,
-        email: alice.email,
+        email: 'spoofed-victim@external.test', // must be ignored in favor of req.user.email
         category: 'withdrawal',
         subject: 'Checking withdrawal status',
         transactionReference: payoutTxid,
@@ -779,6 +834,7 @@ function mockRes() {
   assert.strictEqual(supRes.statusCode, 201);
   const ticket = supRes.body.ticket;
   assert(ticket.ticketNumber.startsWith('RFX-SUP-'));
+  assert.strictEqual(ticket.email, alice.email, 'Authenticated ticket must lock email to req.user.email');
 
   const companyEmail = sentEmails.find((e) => e.to === 'refrixworld@gmail.com' && e.subject.includes(ticket.ticketNumber));
   assert(companyEmail, 'Company support email must route to refrixworld@gmail.com');
@@ -788,16 +844,36 @@ function mockRes() {
 
   const userConfEmail = sentEmails.find((e) => e.to === alice.email && e.subject.includes(ticket.ticketNumber));
   assert(userConfEmail, 'User confirmation email must be sent');
+  assert(!sentEmails.some((e) => e.to === 'spoofed-victim@external.test'), 'Must never email spoofed address');
 
   // Unauthorized user cannot access Alice's ticket
   const bobTicketRes = mockRes();
   await supportController.getMyTicketById({ user: { id: 'bob_other_user' }, params: { ticketId: ticket.id } }, bobTicketRes);
   assert.strictEqual(bobTicketRes.statusCode, 404);
 
+  // Malformed UUID path parameters return 400 (never 500)
+  for (const [fn, reqObj] of [
+    [supportController.getMyTicketById, { user: { id: alice.id }, params: { ticketId: 'not-a-uuid' } }],
+    [notificationController.markNotificationRead, { user: { id: alice.id }, params: { notifId: 'not-a-uuid' } }],
+    [adminController.getEmailNotificationDetail, { user: state.users[adminUuid], params: { notificationId: 'not-a-uuid' } }],
+    [adminController.retryEmailNotification, { user: state.users[adminUuid], params: { notificationId: 'not-a-uuid' } }],
+    [adminController.updateSupportTicket, { user: state.users[adminUuid], params: { ticketId: 'not-a-uuid' }, body: { status: 'resolved' } }],
+  ]) {
+    const r = mockRes();
+    await fn(reqObj, r);
+    assert.strictEqual(r.statusCode, 400, 'Malformed UUID param must return HTTP 400');
+  }
+
+  // getAppUrl strips trailing slashes cleanly
+  const prevFrontendUrl = process.env.FRONTEND_URL;
+  process.env.FRONTEND_URL = 'https://refrix.vercel.app///';
+  assert.strictEqual(getAppUrl(), 'https://refrix.vercel.app');
+  process.env.FRONTEND_URL = prevFrontendUrl;
+
   // Admin updates support ticket status
   const admSupUpdate = mockRes();
   await adminController.updateSupportTicket(
-    { user: state.users.admin1, params: { ticketId: ticket.id }, body: { status: 'resolved', adminNotes: 'Verified on TronScan' }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { ticketId: ticket.id }, body: { status: 'resolved', adminNotes: 'Verified on TronScan' }, ip: '127.0.0.1' },
     admSupUpdate
   );
   assert.strictEqual(admSupUpdate.statusCode, 200);

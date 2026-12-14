@@ -31,6 +31,8 @@ const {
 } = require('../services/tronVerification');
 const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
 const { validateTronAddress } = require('../utils/tronAddress');
+const { getAppUrl } = require('../utils/appUrl');
+const { isValidUuid } = require('../utils/validators');
 
 const logAction = async (
   adminId,
@@ -177,7 +179,7 @@ exports.getDashboardStats = async (req, res) => {
 
     const totalBusinessFunds = toUsdtString(parseUsdt(adminReferralWalletBalance) + parseUsdt(companyRevenueBalance));
 
-    const baseUrl = process.env.FRONTEND_URL || 'https://refrix.com';
+    const baseUrl = getAppUrl();
     const adminReferralCode = adminUser ? (adminUser.referral_code || '') : '';
     const adminReferralLink = adminReferralCode ? `${baseUrl}/auth/register?ref=${adminReferralCode}` : '';
 
@@ -223,7 +225,6 @@ exports.getDashboardStats = async (req, res) => {
         pendingWithdrawals,
         totalWithdrawals: D(totalWithdrawals),
         suspiciousAccounts,
-        pendingRegistrationPayments,
         openSupportTickets: parseInt(openSupportRes?.rows?.[0]?.count || 0, 10),
         failedEmailNotifications: parseInt(failedEmailRes?.rows?.[0]?.count || 0, 10),
         recentTransactions,
@@ -497,7 +498,7 @@ exports.approveRegistrationPayment = async (req, res) => {
     await emailService.sendPaymentVerifiedEmail(result.user, result.payment);
     await emailService.sendWelcomeEmail(result.user);
 
-    const baseUrl = process.env.FRONTEND_URL || 'https://refrix.com';
+    const baseUrl = getAppUrl();
     const fx = await getKesRate();
     res.json({
       success: true,
@@ -1660,6 +1661,9 @@ exports.getEmailNotifications = async (req, res) => {
 
 exports.getEmailNotificationDetail = async (req, res) => {
   try {
+    if (!isValidUuid(req.params.notificationId)) {
+      return res.status(400).json({ success: false, message: 'Invalid email notification ID.' });
+    }
     const row = await emailNotificationRepository.findById(req.params.notificationId);
     if (!row) {
       return res.status(404).json({ success: false, message: 'Email notification record not found.' });
@@ -1681,6 +1685,9 @@ exports.getEmailNotificationDetail = async (req, res) => {
 exports.retryEmailNotification = async (req, res) => {
   try {
     const { notificationId } = req.params;
+    if (!isValidUuid(notificationId)) {
+      return res.status(400).json({ success: false, message: 'Invalid email notification ID.' });
+    }
     const adminId = req.user.id || req.user._id;
     const result = await emailService.retryNotification(notificationId);
 
@@ -1768,6 +1775,9 @@ exports.getSupportTickets = async (req, res) => {
 exports.updateSupportTicket = async (req, res) => {
   try {
     const { ticketId } = req.params;
+    if (!isValidUuid(ticketId)) {
+      return res.status(400).json({ success: false, message: 'Invalid support ticket ID.' });
+    }
     const { status, adminNotes } = req.body || {};
     const adminId = req.user.id || req.user._id;
 

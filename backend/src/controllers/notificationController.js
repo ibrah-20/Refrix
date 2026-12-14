@@ -1,4 +1,5 @@
 const { notificationRepository, emailNotificationRepository } = require('../repositories');
+const { isValidUuid } = require('../utils/validators');
 const logger = require('../utils/logger');
 
 // Get current user's notifications
@@ -34,6 +35,9 @@ exports.markNotificationRead = async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
     const { notifId } = req.params;
+    if (!isValidUuid(notifId)) {
+      return res.status(400).json({ success: false, message: 'Invalid notification ID.' });
+    }
 
     const notif = await notificationRepository.markAsRead(notifId, userId);
     if (!notif) {
