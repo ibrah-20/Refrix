@@ -12,6 +12,7 @@ const { getKesRate, describe } = require('../services/exchangeRate');
 const { getTronExplorerUrl } = require('../services/tronVerification');
 const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
 const { validateTronAddress } = require('../utils/tronAddress');
+const emailService = require('../services/emailService');
 const logger = require('../utils/logger');
 
 const MIN_USDT_WITHDRAWAL_MICRO = parseUsdt('15.000000'); // Mandatory $15 USDT minimum
@@ -219,6 +220,10 @@ exports.requestWithdrawal = async (req, res) => {
 
       return { withdrawal: w, replay: false };
     });
+
+    if (!outcome.replay) {
+      await emailService.sendWithdrawalSubmittedEmail(user, outcome.withdrawal);
+    }
 
     const fx = await getKesRate();
     res.status(outcome.replay ? 200 : 201).json({

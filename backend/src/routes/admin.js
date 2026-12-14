@@ -32,4 +32,13 @@ router.patch('/fraud-flags/:flagId/status', adminController.updateFraudFlagStatu
 router.get('/settings', adminController.getSettings);
 router.patch('/settings', adminController.updateSettings);
 
+// Email notification logs & retries
+router.get('/email-notifications', adminController.getEmailNotifications);
+router.get('/email-notifications/:notificationId', adminController.getEmailNotificationDetail);
+router.post('/email-notifications/:notificationId/retry', adminController.retryEmailNotification);
+
+// Customer support ticket management
+router.get('/support-tickets', adminController.getSupportTickets);
+router.patch('/support-tickets/:ticketId', adminController.updateSupportTicket);
+
 module.exports = router;

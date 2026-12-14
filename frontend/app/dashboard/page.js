@@ -2,10 +2,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { Wallet, Users, TrendingUp, Copy, CheckCircle, ExternalLink, Clock, Bell, Check } from 'lucide-react';
+import { Wallet, Users, TrendingUp, Copy, CheckCircle, ExternalLink, Clock, Bell, Check, Mail, LifeBuoy } from 'lucide-react';
 import useAuthStore from '../../lib/store';
 import { authAPI, referralAPI, walletAPI, notificationAPI } from '../../lib/api';
 import usePublicConfig from '../../lib/useConfig';
+import { OFFICIAL_SUPPORT_EMAIL } from '../../lib/constants';
 import Money, { FxNote } from '../../components/Money';
 import WithdrawalWalletSection from '../../components/WithdrawalWalletSection';
 
@@ -25,6 +26,7 @@ export default function DashboardPage() {
   const [copied, setCopied] = useState(false);
   const [wallet, setWallet] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  const [resendingEmail, setResendingEmail] = useState(false);
 
   const refresh = useCallback(async () => {
     try { const { data } = await authAPI.getMe(); setUser(data.user); } catch (_) {}
@@ -52,6 +54,18 @@ export default function DashboardPage() {
     } catch (_) {}
   };
 
+  const handleResendVerification = async () => {
+    setResendingEmail(true);
+    try {
+      const { data } = await authAPI.resendVerification();
+      toast.success(data.message || 'Verification email sent.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not send verification email.');
+    } finally {
+      setResendingEmail(false);
+    }
+  };
+
   const refs = user?.qualifiedReferralsCount || 0;
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -67,6 +81,28 @@ export default function DashboardPage() {
         </div>
         <span className="badge-green text-xs">Account Active</span>
       </div>
+
+      {user && user.emailVerified === false && (
+        <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Mail className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-blue-200">Confirm your email address</p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Verify <span className="font-mono text-white">{user.email}</span> so you never miss withdrawal, payment, or security updates.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={resendingEmail}
+            onClick={handleResendVerification}
+            className="btn-secondary text-xs py-2 px-4 whitespace-nowrap"
+          >
+            {resendingEmail ? 'Sending...' : 'Resend Verification Email'}
+          </button>
+        </div>
+      )}
 
       {/* Wallet overview */}
       <div className="card">
@@ -146,20 +182,30 @@ export default function DashboardPage() {
       </div>
 
       {/* Notifications */}
-      {notifications.length > 0 && (
-        <div className="card space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold text-white flex items-center gap-2">
-              <Bell className="w-4 h-4 text-brand-400" />
-              Notifications
-              {unreadCount > 0 && <span className="badge-green text-xs">{unreadCount} new</span>}
-            </h2>
+      <div className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold text-white flex items-center gap-2">
+            <Bell className="w-4 h-4 text-brand-400" />
+            Notifications
+            {unreadCount > 0 && <span className="badge-green text-xs">{unreadCount} new</span>}
+          </h2>
+          <div className="flex items-center gap-4">
             {unreadCount > 0 && (
               <button onClick={markAllRead} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1">
                 <Check className="w-3.5 h-3.5" /> Mark all read
               </button>
             )}
+            <Link href="/notifications" className="text-xs text-brand-400 hover:text-brand-300 underline">
+              View all &amp; email history →
+            </Link>
           </div>
+        </div>
+        {notifications.length === 0 ? (
+          <p className="text-xs text-slate-400 py-2">
+            No in-app notifications yet. You can check your email delivery log and support tickets in the{' '}
+            <Link href="/notifications" className="text-brand-400 underline">Notifications Center</Link>.
+          </p>
+        ) : (
           <div className="space-y-2">
             {notifications.slice(0, 6).map((n) => (
               <div
@@ -176,8 +222,27 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      {/* Support callout */}
+      <div className="card flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-slate-800">
+        <div className="flex items-start gap-3">
+          <LifeBuoy className="w-5 h-5 text-brand-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-white">Need help from Refrix Support?</p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Submit a tracked support ticket or reach us at{' '}
+              <a href={`mailto:${OFFICIAL_SUPPORT_EMAIL}`} className="text-brand-400 hover:text-brand-300">
+                {OFFICIAL_SUPPORT_EMAIL}
+              </a>.
+            </p>
+          </div>
         </div>
-      )}
+        <Link href="/support" className="btn-secondary text-xs py-2 px-4 whitespace-nowrap">
+          Open Support Center
+        </Link>
+      </div>
 
       {/* Recent ledger */}
       {wallet?.recentTransactions?.length > 0 && (

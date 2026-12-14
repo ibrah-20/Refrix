@@ -52,3 +52,9 @@ services:
         sync: false
       - key: USDT_TRON_CONTRACT_ADDRESS
         value: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: COMPANY_EMAIL
+        value: refrixworld@gmail.com

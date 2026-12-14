@@ -6,6 +6,7 @@ const {
 const { processCommissions } = require('./commission');
 const { parseUsdt } = require('../utils/money');
 const { validateTronAddress } = require('../utils/tronAddress');
+const emailService = require('./emailService');
 const logger = require('../utils/logger');
 
 const TERMINAL = new Set(['completed', 'expired', 'failed', 'refunded', 'underpaid', 'overpaid', 'suspicious']);
@@ -48,7 +49,7 @@ async function settleTransfer({ sessionId, transfer, simulated = false }) {
   const contract = process.env.USDT_TRON_CONTRACT_ADDRESS || null;
   if (contract && !validateTronAddress(contract).valid) throw new Error('USDT_TRON_CONTRACT_ADDRESS is not a valid TRON address');
 
-  return db.withTransaction(async (client) => {
+  const txOutcome = await db.withTransaction(async (client) => {
     const session = await cryptoPaymentRepository.findByIdForUpdate(sessionId, client);
     if (!session) return { outcome: 'session_not_found' };
     if (session.status === 'completed') return { outcome: 'already_completed', session };
@@ -107,6 +108,7 @@ async function settleTransfer({ sessionId, transfer, simulated = false }) {
         rawCallbackData: { txHash: transfer.txHash, simulated },
       }, client);
     }
+    let newlyActivatedUser = null;
     if (lockedUser && !lockedUser.is_paid) {
       await client.query('UPDATE users SET is_paid = true, updated_at = NOW() WHERE id = $1', [lockedUser.id]);
       await notificationRepository.create({
@@ -116,9 +118,24 @@ async function settleTransfer({ sessionId, transfer, simulated = false }) {
           : `Your registration payment of ${session.expected_amount} USDT (TRC20) has been verified.`,
       }, client);
       await processCommissions(lockedUser.id, client);
+      newlyActivatedUser = lockedUser;
     }
-    return { outcome: 'completed', simulated };
+    return { outcome: 'completed', simulated, newlyActivatedUser, session, txHash: transfer.txHash };
   });
+
+  if (txOutcome.outcome === 'completed' && !txOutcome.simulated && txOutcome.newlyActivatedUser) {
+    const paymentSnapshot = {
+      id: txOutcome.session.id,
+      amount: txOutcome.session.expected_amount,
+      currency: 'USDT',
+      tx_hash: txOutcome.txHash,
+      reviewed_at: new Date().toISOString(),
+    };
+    await emailService.sendPaymentVerifiedEmail(txOutcome.newlyActivatedUser, paymentSnapshot);
+    await emailService.sendWelcomeEmail(txOutcome.newlyActivatedUser);
+  }
+
+  return { outcome: txOutcome.outcome, simulated: txOutcome.simulated, session: txOutcome.session };
 }
 
 module.exports = { evaluateTransfer, settleTransfer };

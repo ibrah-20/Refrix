@@ -21,6 +21,7 @@ const {
   isValidTronTxHash,
   getTronExplorerUrl,
 } = require('../services/tronVerification');
+const emailService = require('../services/emailService');
 const logger = require('../utils/logger');
 
 const mode = () => process.env.PAYMENTS_MODE || 'manual';
@@ -207,12 +208,15 @@ exports.submitRegistrationPayment = async (req, res) => {
     const feeUsdt = await getRegistrationFeeUsdt();
 
     // Fast pre-checks before storing evidence bytes
-    const [pendingExisting, dupReg, dupTransfer, dupCompletedTx] = await Promise.all([
+    const [pendingExisting, dupReg, dupTransfer, dupCompletedTx, priorSubmissions] = await Promise.all([
       registrationPaymentRepository.findPendingByUser(user.id),
       registrationPaymentRepository.findByTxHash(normalizedTxHash),
       cryptoPaymentRepository.findTransferByTxHash(normalizedTxHash),
       transactionRepository.findCompletedByTxHash(normalizedTxHash),
+      registrationPaymentRepository.findByUser(user.id, 5).catch(() => []),
     ]);
+    const isResubmission = Array.isArray(priorSubmissions)
+      && priorSubmissions.some((p) => ['rejected', 'resubmission_requested'].includes(p.status));
 
     if (pendingExisting) {
       return res.status(409).json({
@@ -332,6 +336,8 @@ exports.submitRegistrationPayment = async (req, res) => {
 
     if (createdPayment.replay) {
       await deleteEvidence(uploaded);
+    } else {
+      await emailService.sendPaymentSubmittedEmail(user, createdPayment.payment, { isResubmission });
     }
 
     const fx = await getKesRate();

@@ -14,6 +14,7 @@ const withdrawalRoutes = require('./routes/withdrawals');
 const notificationRoutes = require('./routes/notifications');
 const adminRoutes = require('./routes/admin');
 const walletRoutes = require('./routes/wallet');
+const supportRoutes = require('./routes/support');
 
 
 const { ensureMigrationsApplied } = require('./utils/ensureMigrations');
@@ -100,6 +101,7 @@ app.use('/api/withdrawals', withdrawalRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/wallet', walletRoutes);
+app.use('/api/support', supportRoutes);
 
 
 // 404

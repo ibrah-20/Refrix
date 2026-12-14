@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Eye, EyeOff, Zap, ArrowRight } from 'lucide-react';
 import { authAPI } from '../../../lib/api';
 import useAuthStore from '../../../lib/store';
+import { OFFICIAL_SUPPORT_EMAIL } from '../../../lib/constants';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -65,12 +66,21 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="label">Password</label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="label mb-0" htmlFor="loginPassword">Password</label>
+              <Link
+                href="/auth/forgot-password"
+                className="text-xs font-medium text-brand-400 hover:text-brand-300 transition-colors"
+              >
+                Forgot Password?
+              </Link>
+            </div>
             <div className="relative">
-              <input name="password" type={showPassword ? 'text' : 'password'}
+              <input id="loginPassword" name="password" type={showPassword ? 'text' : 'password'}
                 value={form.password} onChange={handleChange}
                 className="input pr-12" placeholder="Your password" required />
               <button type="button" onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
                 {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
               </button>
@@ -97,6 +107,17 @@ export default function LoginPage() {
           <Link href="/auth/register" className="text-brand-400 hover:text-brand-300 font-medium">
             Register
           </Link>
+        </p>
+
+        <p className="text-center text-slate-500 text-xs mt-3">
+          Need account assistance?{' '}
+          <Link href="/support" className="text-slate-300 hover:text-white underline">
+            Contact Support
+          </Link>{' '}
+          or email{' '}
+          <a href={`mailto:${OFFICIAL_SUPPORT_EMAIL}`} className="text-brand-400 hover:text-brand-300">
+            {OFFICIAL_SUPPORT_EMAIL}
+          </a>
         </p>
       </div>
     </div>

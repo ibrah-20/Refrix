@@ -198,6 +198,32 @@ const userRepository = {
       [limit, offset]
     );
     return res.rows;
+  },
+
+  async updatePassword(id, passwordHash, dbClient = db) {
+    const res = await dbClient.query(
+      `UPDATE users
+       SET password_hash = $2,
+           password_changed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id, passwordHash]
+    );
+    return res.rows[0] || null;
+  },
+
+  async markEmailVerified(id, dbClient = db) {
+    const res = await dbClient.query(
+      `UPDATE users
+       SET email_verified = true,
+           email_verified_at = COALESCE(email_verified_at, NOW()),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id]
+    );
+    return res.rows[0] || null;
   }
 };
 

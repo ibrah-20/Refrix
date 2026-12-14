@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { ArrowRight, Users, Wallet, Shield, Zap, ChevronRight, CheckCircle } from 'lucide-react';
 import usePublicConfig from '../lib/useConfig';
+import { OFFICIAL_SUPPORT_EMAIL } from '../lib/constants';
 import Money, { FxNote } from '../components/Money';
 
 export default function HomePage() {
@@ -22,6 +23,9 @@ export default function HomePage() {
             <span className="text-xl font-bold text-white">Ref<span className="text-brand-400">rix</span></span>
           </div>
           <div className="flex items-center gap-3">
+            <Link href="/support" className="text-slate-400 hover:text-white text-sm transition-colors px-3 py-2">
+              Support
+            </Link>
             <Link href="/auth/login" className="text-slate-400 hover:text-white text-sm transition-colors px-3 py-2">
               Login
             </Link>
@@ -193,8 +197,14 @@ export default function HomePage() {
           <span className="font-bold text-white">Refrix</span>
         </div>
         <p className="text-slate-500 text-sm">© {new Date().getFullYear()} Refrix. All rights reserved.</p>
-        <div className="flex gap-4 text-sm text-slate-500">
+        <div className="flex flex-wrap items-center justify-center gap-4 text-sm text-slate-500">
           <span>Payments in USDT on TRON (TRC20)</span>
+          <Link href="/support" className="text-slate-300 hover:text-white underline">
+            Support Center
+          </Link>
+          <a href={`mailto:${OFFICIAL_SUPPORT_EMAIL}`} className="text-brand-400 hover:text-brand-300">
+            {OFFICIAL_SUPPORT_EMAIL}
+          </a>
         </div>
       </footer>
     </div>

@@ -19,14 +19,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 globally
+// Handle 401 globally (skip forced redirect on public auth/support flows)
 api.interceptors.response.use(
   (res) => res,
   (error) => {
     if (error.response?.status === 401 && typeof window !== 'undefined') {
+      const path = window.location.pathname || '';
+      const isPublicAuthRoute = path.startsWith('/auth/') || path === '/support' || path === '/';
       localStorage.removeItem('rc_token');
       localStorage.removeItem('rc_user');
-      window.location.href = '/auth/login';
+      if (!isPublicAuthRoute) {
+        window.location.href = '/auth/login';
+      }
     }
     return Promise.reject(error);
   }
@@ -40,6 +44,11 @@ export const authAPI = {
   login: (data) => api.post('/auth/login', data),
   getMe: () => api.get('/auth/me'),
   setPayoutAddress: (address) => api.post('/auth/payout-address', { address }),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  validateResetToken: (token) => api.get('/auth/reset-password/validate', { params: { token } }),
+  resetPassword: (data) => api.post('/auth/reset-password', data),
+  verifyEmail: (token) => api.post('/auth/verify-email', { token }),
+  resendVerification: () => api.post('/auth/resend-verification'),
 };
 
 // Payments (USDT TRC20 only)
@@ -86,8 +95,16 @@ export const withdrawalAPI = {
 // Notifications
 export const notificationAPI = {
   myNotifications: () => api.get('/notifications'),
+  emailHistory: () => api.get('/notifications/email-history'),
   markAsRead: (id) => api.patch(`/notifications/${id}/read`),
   markAllAsRead: () => api.patch('/notifications/read-all'),
+};
+
+// Support
+export const supportAPI = {
+  submitTicket: (data) => api.post('/support/tickets', data),
+  myTickets: () => api.get('/support/my-tickets'),
+  getTicket: (ticketId) => api.get(`/support/my-tickets/${ticketId}`),
 };
 
 // Admin
@@ -122,4 +139,9 @@ export const adminAPI = {
     api.patch(`/admin/fraud-flags/${flagId}/status`, { status, note }),
   getSettings: () => api.get('/admin/settings'),
   updateSettings: (data) => api.patch('/admin/settings', data),
+  emailNotifications: (params) => api.get('/admin/email-notifications', { params }),
+  emailNotificationDetail: (id) => api.get(`/admin/email-notifications/${id}`),
+  retryEmailNotification: (id) => api.post(`/admin/email-notifications/${id}/retry`),
+  supportTickets: (params) => api.get('/admin/support-tickets', { params }),
+  updateSupportTicket: (id, data) => api.patch(`/admin/support-tickets/${id}`, data),
 };

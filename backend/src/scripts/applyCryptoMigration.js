@@ -7,6 +7,7 @@ const ORDERED_MIGRATIONS = [
   '002_crypto_usdt_trc20.sql',
   '003_usdt_financial_settings.sql',
   '004_payment_verification_and_withdrawals.sql',
+  '005_account_security_email_support.sql',
 ];
 
 async function applyCryptoMigration() {

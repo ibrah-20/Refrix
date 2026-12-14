@@ -11,8 +11,12 @@ const {
   systemSettingsRepository,
   registrationPaymentRepository,
   cryptoPaymentRepository,
+  emailNotificationRepository,
+  supportTicketRepository,
 } = require('../repositories');
 const logger = require('../utils/logger');
+const emailService = require('../services/emailService');
+const { getSupportEmail, SUPPORT_CATEGORY_LABELS } = require('../services/emailTemplates');
 const { getUsdtCompanyAccounting } = require('../services/accounting');
 const { processCommissions } = require('../services/commission');
 const { getKesRate, describe } = require('../services/exchangeRate');
@@ -120,6 +124,8 @@ exports.getDashboardStats = async (req, res) => {
       recentTxRes,
       adminUserRes,
       adminPendingRefRes,
+      openSupportRes,
+      failedEmailRes,
     ] = await Promise.all([
       db.query("SELECT COUNT(*) FROM users WHERE role = 'user'"),
       db.query("SELECT COUNT(*) FROM users WHERE role = 'user' AND is_paid = true"),
@@ -140,6 +146,8 @@ exports.getDashboardStats = async (req, res) => {
       `),
       adminId ? userRepository.findById(adminId) : Promise.resolve(null),
       adminId ? db.query("SELECT COUNT(*) FROM referrals WHERE referrer_id = $1 AND status = 'pending'", [adminId]) : Promise.resolve({ rows: [{ count: 0 }] }),
+      db.query("SELECT COUNT(*) FROM support_tickets WHERE status IN ('open', 'in_progress')").catch(() => ({ rows: [{ count: 0 }] })),
+      db.query("SELECT COUNT(*) FROM email_notifications WHERE status = 'failed'").catch(() => ({ rows: [{ count: 0 }] })),
     ]);
 
     const totalUsers = parseInt(totalUsersRes.rows[0].count, 10);
@@ -215,6 +223,9 @@ exports.getDashboardStats = async (req, res) => {
         pendingWithdrawals,
         totalWithdrawals: D(totalWithdrawals),
         suspiciousAccounts,
+        pendingRegistrationPayments,
+        openSupportTickets: parseInt(openSupportRes?.rows?.[0]?.count || 0, 10),
+        failedEmailNotifications: parseInt(failedEmailRes?.rows?.[0]?.count || 0, 10),
         recentTransactions,
         adminPersonal: {
           referralCode: adminReferralCode,
@@ -483,6 +494,9 @@ exports.approveRegistrationPayment = async (req, res) => {
       return { payment: updatedPayment, user: activatedUser };
     });
 
+    await emailService.sendPaymentVerifiedEmail(result.user, result.payment);
+    await emailService.sendWelcomeEmail(result.user);
+
     const baseUrl = process.env.FRONTEND_URL || 'https://refrix.com';
     const fx = await getKesRate();
     res.json({
@@ -528,7 +542,7 @@ exports.rejectRegistrationPayment = async (req, res) => {
     }
     const cleanReason = reason.trim();
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const payment = await registrationPaymentRepository.findByIdForUpdate(paymentId, client);
       if (!payment) {
         throw Object.assign(new Error('PAYMENT_NOT_FOUND'), { status: 404, userMessage: 'Registration payment not found.' });
@@ -540,7 +554,7 @@ exports.rejectRegistrationPayment = async (req, res) => {
         });
       }
 
-      await registrationPaymentRepository.updateReview(
+      const updatedPayment = await registrationPaymentRepository.updateReview(
         payment.id,
         {
           status: 'rejected',
@@ -584,7 +598,17 @@ exports.rejectRegistrationPayment = async (req, res) => {
         client,
         payment.id
       );
+
+      const user = await userRepository.findById(payment.user_id, client);
+      return { payment: updatedPayment || payment, user };
     });
+
+    if (result?.user) {
+      await emailService.sendPaymentRejectedEmail(result.user, result.payment, {
+        reason: cleanReason,
+        isResubmissionRequest: false,
+      });
+    }
 
     res.json({ success: true, message: 'Registration payment rejected.' });
   } catch (error) {
@@ -607,7 +631,7 @@ exports.requestRegistrationPaymentResubmission = async (req, res) => {
     }
     const cleanReason = reason.trim();
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const payment = await registrationPaymentRepository.findByIdForUpdate(paymentId, client);
       if (!payment) {
         throw Object.assign(new Error('PAYMENT_NOT_FOUND'), { status: 404, userMessage: 'Registration payment not found.' });
@@ -619,7 +643,7 @@ exports.requestRegistrationPaymentResubmission = async (req, res) => {
         });
       }
 
-      await registrationPaymentRepository.updateReview(
+      const updatedPayment = await registrationPaymentRepository.updateReview(
         payment.id,
         {
           status: 'resubmission_requested',
@@ -662,7 +686,17 @@ exports.requestRegistrationPaymentResubmission = async (req, res) => {
         client,
         payment.id
       );
+
+      const user = await userRepository.findById(payment.user_id, client);
+      return { payment: updatedPayment || payment, user };
     });
+
+    if (result?.user) {
+      await emailService.sendPaymentRejectedEmail(result.user, result.payment, {
+        reason: cleanReason,
+        isResubmissionRequest: true,
+      });
+    }
 
     res.json({ success: true, message: 'Resubmission requested from member.' });
   } catch (error) {
@@ -890,12 +924,12 @@ exports.approveWithdrawal = async (req, res) => {
     const { adminNote } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
       if (withdrawal.status !== 'pending') throw new Error('INVALID_TRANSITION');
 
-      await withdrawalRepository.updateStatus(
+      const updatedWithdrawal = await withdrawalRepository.updateStatus(
         withdrawalId,
         'approved',
         adminId,
@@ -924,7 +958,14 @@ exports.approveWithdrawal = async (req, res) => {
         withdrawalId,
         client
       );
+
+      const user = await userRepository.findById(withdrawal.user_id, client);
+      return { withdrawal: updatedWithdrawal || withdrawal, user };
     });
+
+    if (result?.user) {
+      await emailService.sendWithdrawalApprovedEmail(result.user, result.withdrawal);
+    }
 
     res.json({ success: true, message: 'Withdrawal request approved.' });
   } catch (error) {
@@ -946,12 +987,12 @@ exports.markWithdrawalProcessing = async (req, res) => {
     const { adminNote } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
       if (!['pending', 'approved'].includes(withdrawal.status)) throw new Error('INVALID_TRANSITION');
 
-      await withdrawalRepository.updateStatus(
+      const updatedWithdrawal = await withdrawalRepository.updateStatus(
         withdrawalId,
         'processing',
         adminId,
@@ -980,7 +1021,14 @@ exports.markWithdrawalProcessing = async (req, res) => {
         withdrawalId,
         client
       );
+
+      const user = await userRepository.findById(withdrawal.user_id, client);
+      return { withdrawal: updatedWithdrawal || withdrawal, user };
     });
+
+    if (result?.user) {
+      await emailService.sendWithdrawalProcessingEmail(result.user, result.withdrawal);
+    }
 
     res.json({ success: true, message: 'Withdrawal marked as processing.' });
   } catch (error) {
@@ -1020,7 +1068,7 @@ exports.markWithdrawalPaid = async (req, res) => {
     }
     const cleanTxHash = txCheck.normalized;
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
       if (!['approved', 'processing'].includes(withdrawal.status)) {
@@ -1034,7 +1082,7 @@ exports.markWithdrawalPaid = async (req, res) => {
         throw dupErr;
       }
 
-      await withdrawalRepository.updateStatus(
+      const updatedWithdrawal = await withdrawalRepository.updateStatus(
         withdrawalId,
         'paid',
         adminId,
@@ -1079,7 +1127,14 @@ exports.markWithdrawalPaid = async (req, res) => {
         withdrawalId,
         client
       );
+
+      const user = await userRepository.findById(withdrawal.user_id, client);
+      return { withdrawal: updatedWithdrawal || withdrawal, user };
     });
+
+    if (result?.user) {
+      await emailService.sendWithdrawalCompletedEmail(result.user, result.withdrawal, { txHash: cleanTxHash });
+    }
 
     res.json({ success: true, message: 'Withdrawal marked as paid and TXID recorded.' });
   } catch (error) {
@@ -1115,7 +1170,7 @@ exports.rejectWithdrawal = async (req, res) => {
     }
     const cleanReason = reason.trim();
 
-    await db.withTransaction(async (client) => {
+    const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
       if (!['pending', 'approved', 'processing'].includes(withdrawal.status)) {
@@ -1138,7 +1193,7 @@ exports.rejectWithdrawal = async (req, res) => {
         );
       }
 
-      await withdrawalRepository.updateStatus(
+      const updatedWithdrawal = await withdrawalRepository.updateStatus(
         withdrawalId,
         'rejected',
         adminId,
@@ -1191,7 +1246,14 @@ exports.rejectWithdrawal = async (req, res) => {
         },
         client
       );
+
+      const user = updatedUser || (await userRepository.findById(withdrawal.user_id, client));
+      return { withdrawal: updatedWithdrawal || withdrawal, user };
     });
+
+    if (result?.user) {
+      await emailService.sendWithdrawalRejectedEmail(result.user, result.withdrawal, { reason: cleanReason });
+    }
 
     res.json({ success: true, message: 'Withdrawal rejected and amount refunded to wallet.' });
   } catch (error) {
@@ -1546,5 +1608,220 @@ exports.updateSettings = async (req, res) => {
   } catch (error) {
     logger.error('Admin updateSettings error:', error);
     res.status(500).json({ success: false, message: 'Failed to update settings.' });
+  }
+};
+
+// ---- Email Notification Logs & Retries (Admin) ------------------------------
+
+function adminEmailView(row) {
+  return {
+    id: row.id,
+    userId: row.user_id || null,
+    userName: row.user_full_name || null,
+    recipientEmail: row.recipient_email,
+    notificationType: row.notification_type,
+    subject: row.subject,
+    referenceId: row.reference_id || null,
+    status: row.status,
+    provider: row.provider,
+    providerMessageId: row.provider_message_id || null,
+    errorMessage: row.error_message || null,
+    attempts: parseInt(row.attempts || 0, 10),
+    canRetry: row.can_retry !== false,
+    replyTo: row.reply_to || null,
+    lastAttemptAt: row.last_attempt_at || null,
+    sentAt: row.sent_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+exports.getEmailNotifications = async (req, res) => {
+  try {
+    const { status = 'all', type = 'all', search = '', page = 1, limit = 20 } = req.query;
+    const [result, counts] = await Promise.all([
+      emailNotificationRepository.listForAdmin({ status, type, search, page, limit }),
+      emailNotificationRepository.getStatusCounts(),
+    ]);
+
+    res.json({
+      success: true,
+      notifications: result.rows.map(adminEmailView),
+      total: result.total,
+      page: result.page,
+      pages: result.pages,
+      counts,
+    });
+  } catch (error) {
+    logger.error('Admin getEmailNotifications error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load email notification logs.' });
+  }
+};
+
+exports.getEmailNotificationDetail = async (req, res) => {
+  try {
+    const row = await emailNotificationRepository.findById(req.params.notificationId);
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Email notification record not found.' });
+    }
+    res.json({
+      success: true,
+      notification: {
+        ...adminEmailView(row),
+        templateData: row.template_data || {},
+        idempotencyKey: row.idempotency_key,
+      },
+    });
+  } catch (error) {
+    logger.error('Admin getEmailNotificationDetail error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load email notification details.' });
+  }
+};
+
+exports.retryEmailNotification = async (req, res) => {
+  try {
+    const { notificationId } = req.params;
+    const adminId = req.user.id || req.user._id;
+    const result = await emailService.retryNotification(notificationId);
+
+    await logAction(
+      adminId,
+      'RETRY_EMAIL_NOTIFICATION',
+      {
+        notificationId,
+        outcome: result.status,
+        error: result.error || null,
+      },
+      req.ip,
+      result.notification?.user_id || null
+    );
+
+    if (result.status !== 'sent') {
+      return res.status(502).json({
+        success: false,
+        message: result.error || 'Email delivery retry failed.',
+        notification: adminEmailView(result.notification),
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Email notification retried and delivered.',
+      notification: adminEmailView(result.notification),
+    });
+  } catch (error) {
+    if (error.status) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    logger.error('Admin retryEmailNotification error:', error);
+    res.status(500).json({ success: false, message: 'Failed to retry email notification.' });
+  }
+};
+
+// ---- Customer Support Ticket Management (Admin) -----------------------------
+
+function adminSupportTicketView(t) {
+  return {
+    id: t.id,
+    ticketNumber: t.ticket_number,
+    userId: t.user_id || null,
+    name: t.name,
+    email: t.email,
+    category: t.category,
+    categoryLabel: SUPPORT_CATEGORY_LABELS[t.category] || t.category,
+    subject: t.subject,
+    message: t.message,
+    transactionReference: t.transaction_reference || null,
+    status: t.status,
+    adminNotes: t.admin_notes || null,
+    assignedAdminId: t.assigned_admin_id || null,
+    assignedAdminName: t.assigned_admin_name || null,
+    resolvedAt: t.resolved_at || null,
+    createdAt: t.created_at,
+    updatedAt: t.updated_at,
+  };
+}
+
+exports.getSupportTickets = async (req, res) => {
+  try {
+    const { status = 'all', category = 'all', search = '', page = 1, limit = 20 } = req.query;
+    const [result, counts] = await Promise.all([
+      supportTicketRepository.listForAdmin({ status, category, search, page, limit }),
+      supportTicketRepository.getStatusCounts(),
+    ]);
+
+    res.json({
+      success: true,
+      tickets: result.rows.map(adminSupportTicketView),
+      total: result.total,
+      page: result.page,
+      pages: result.pages,
+      counts,
+      supportEmail: getSupportEmail(),
+    });
+  } catch (error) {
+    logger.error('Admin getSupportTickets error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load support tickets.' });
+  }
+};
+
+exports.updateSupportTicket = async (req, res) => {
+  try {
+    const { ticketId } = req.params;
+    const { status, adminNotes } = req.body || {};
+    const adminId = req.user.id || req.user._id;
+
+    if (!['open', 'in_progress', 'resolved', 'closed'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid support ticket status.' });
+    }
+
+    const existing = await supportTicketRepository.findById(ticketId);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Support ticket not found.' });
+    }
+
+    const cleanNotes =
+      adminNotes === undefined
+        ? undefined
+        : adminNotes === null
+        ? null
+        : String(adminNotes).trim().slice(0, 2000) || null;
+
+    const updated = await supportTicketRepository.updateStatusAndNotes(ticketId, {
+      status,
+      adminNotes: cleanNotes,
+      assignedAdminId: adminId,
+    });
+
+    if (existing.user_id && existing.status !== status) {
+      try {
+        await notificationRepository.create({
+          userId: existing.user_id,
+          type: 'support_ticket_updated',
+          title: `Support Ticket ${existing.ticket_number} Updated`,
+          message: `Your support inquiry "${existing.subject}" is now marked as ${status.replace('_', ' ')}.`,
+          metadata: { ticketId: existing.id, ticketNumber: existing.ticket_number, status },
+        });
+      } catch (notifErr) {
+        logger.warn(`Failed to create support update notification: ${notifErr.message}`);
+      }
+    }
+
+    await logAction(
+      adminId,
+      'UPDATE_SUPPORT_TICKET',
+      { ticketNumber: existing.ticket_number, previousStatus: existing.status, newStatus: status },
+      req.ip,
+      existing.user_id || null
+    );
+
+    res.json({
+      success: true,
+      message: 'Support ticket updated.',
+      ticket: adminSupportTicketView(updated || existing),
+    });
+  } catch (error) {
+    logger.error('Admin updateSupportTicket error:', error);
+    res.status(500).json({ success: false, message: 'Failed to update support ticket.' });
   }
 };

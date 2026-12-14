@@ -20,11 +20,15 @@ import {
   PieChart,
   Settings,
   ShieldCheck,
+  Mail,
+  LifeBuoy,
 } from 'lucide-react';
 import { adminAPI } from '../../lib/api';
 import Money, { FxNote } from '../../components/Money';
 import PaymentVerificationTab from '../../components/admin/PaymentVerificationTab';
 import WithdrawalManagementTab from '../../components/admin/WithdrawalManagementTab';
+import EmailNotificationsTab from '../../components/admin/EmailNotificationsTab';
+import SupportTicketsTab from '../../components/admin/SupportTicketsTab';
 import AdminPromptDialog from '../../components/admin/AdminPromptDialog';
 import clsx from 'clsx';
 
@@ -90,6 +94,8 @@ export default function AdminPage() {
 
   const pendingPayCount = stats?.pendingRegistrationPayments || 0;
   const pendingWdCount = stats?.pendingWithdrawals || 0;
+  const openSupportCount = stats?.openSupportTickets || 0;
+  const failedEmailsCount = stats?.failedEmailNotifications || 0;
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: TrendingUp },
@@ -102,6 +108,16 @@ export default function AdminPage() {
       id: 'withdrawals',
       label: `Withdrawals ${pendingWdCount ? `(${pendingWdCount})` : ''}`,
       icon: DollarSign,
+    },
+    {
+      id: 'emails',
+      label: `Emails ${failedEmailsCount ? `(${failedEmailsCount} failed)` : ''}`,
+      icon: Mail,
+    },
+    {
+      id: 'support',
+      label: `Support ${openSupportCount ? `(${openSupportCount})` : ''}`,
+      icon: LifeBuoy,
     },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'fraud', label: 'Fraud Flags', icon: Shield },
@@ -355,6 +371,12 @@ export default function AdminPage() {
 
       {/* Withdrawal Management */}
       {activeTab === 'withdrawals' && <WithdrawalManagementTab onUpdated={loadData} />}
+
+      {/* Email Notifications & Retries */}
+      {activeTab === 'emails' && <EmailNotificationsTab onUpdated={loadData} />}
+
+      {/* Customer Support Tickets */}
+      {activeTab === 'support' && <SupportTicketsTab onUpdated={loadData} />}
 
       {/* Users */}
       {activeTab === 'users' && (

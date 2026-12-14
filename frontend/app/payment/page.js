@@ -18,6 +18,7 @@ import {
 import useAuthStore from '../../lib/store';
 import { authAPI, paymentAPI } from '../../lib/api';
 import { isValidTronTxId, tronScanTxUrl } from '../../lib/tron';
+import { OFFICIAL_SUPPORT_EMAIL } from '../../lib/constants';
 import Money, { FxNote } from '../../components/Money';
 import AddressQr from '../../components/AddressQr';
 import UsdtDepositGuide from '../../components/UsdtDepositGuide';
@@ -76,6 +77,19 @@ export default function RegistrationPaymentPage() {
   const [idempotencyKey, setIdempotencyKey] = useState(makeIdempotencyKey);
 
   const [evidenceUrls, setEvidenceUrls] = useState({});
+  const [resendingEmail, setResendingEmail] = useState(false);
+
+  const handleResendVerification = async () => {
+    setResendingEmail(true);
+    try {
+      const { data } = await authAPI.resendVerification();
+      toast.success(data.message || 'Verification email sent.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not send verification email.');
+    } finally {
+      setResendingEmail(false);
+    }
+  };
 
   const loadInfo = useCallback(async () => {
     setLoading(true);
@@ -432,6 +446,36 @@ export default function RegistrationPaymentPage() {
 
       {/* Step-by-Step USDT (TRC20) Deposit Guide */}
       {!isActivated && <UsdtDepositGuide fee={info?.registrationFee?.usdt} />}
+
+      {/* Email verification & Payment support */}
+      {user && user.emailVerified === false && (
+        <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-slate-200">
+            Please confirm your email (<span className="font-mono text-white">{user.email}</span>) so you receive payment verification updates.
+          </p>
+          <button
+            type="button"
+            disabled={resendingEmail}
+            onClick={handleResendVerification}
+            className="btn-secondary text-xs py-1.5 px-3 whitespace-nowrap"
+          >
+            {resendingEmail ? 'Sending...' : 'Resend Email Link'}
+          </button>
+        </div>
+      )}
+
+      <div className="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-slate-800">
+        <p className="text-xs text-slate-400">
+          Need help with your registration payment or verification? Contact Refrix Support at{' '}
+          <a href={`mailto:${OFFICIAL_SUPPORT_EMAIL}`} className="text-brand-400 hover:text-brand-300 font-medium">
+            {OFFICIAL_SUPPORT_EMAIL}
+          </a>
+          .
+        </p>
+        <Link href="/support" className="btn-secondary text-xs py-1.5 px-3 whitespace-nowrap self-start sm:self-auto">
+          Contact Support
+        </Link>
+      </div>
 
       {/* Latest uploaded evidence preview */}
       {latest && evidenceUrls[latest.id] && (

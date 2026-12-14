@@ -12,10 +12,12 @@ import {
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
+import Link from 'next/link';
 import { withdrawalAPI, authAPI, walletAPI } from '../lib/api';
 import useAuthStore from '../lib/store';
 import usePublicConfig from '../lib/useConfig';
 import { isValidTronAddressFormat, tronScanTxUrl } from '../lib/tron';
+import { OFFICIAL_SUPPORT_EMAIL } from '../lib/constants';
 import Money, { FxNote } from './Money';
 import clsx from 'clsx';
 
@@ -380,6 +382,19 @@ export default function WithdrawalWalletSection({ adminStats = null, compact = f
             </div>
           )}
         </div>
+      </div>
+
+      <div className="p-4 rounded-xl bg-dark-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
+        <span>
+          Questions about a withdrawal or payout TXID? Email{' '}
+          <a href={`mailto:${OFFICIAL_SUPPORT_EMAIL}`} className="text-brand-400 hover:text-brand-300 font-medium">
+            {OFFICIAL_SUPPORT_EMAIL}
+          </a>{' '}
+          or open a support ticket with your withdrawal reference.
+        </span>
+        <Link href="/support" className="btn-secondary text-xs py-1.5 px-3 whitespace-nowrap self-start sm:self-auto">
+          Withdrawal Support
+        </Link>
       </div>
     </div>
   );

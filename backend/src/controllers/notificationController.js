@@ -1,4 +1,4 @@
-const { notificationRepository } = require('../repositories');
+const { notificationRepository, emailNotificationRepository } = require('../repositories');
 const logger = require('../utils/logger');
 
 // Get current user's notifications
@@ -58,5 +58,32 @@ exports.markAllNotificationsRead = async (req, res) => {
   } catch (error) {
     logger.error('markAllNotificationsRead error:', error);
     res.status(500).json({ success: false, message: 'Failed to update notifications.' });
+  }
+};
+
+// Get current user's transactional email history (least-privilege fields only)
+exports.getMyEmailHistory = async (req, res) => {
+  try {
+    const userId = req.user.id || req.user._id;
+    const { limit = 50 } = req.query;
+    const rows = await emailNotificationRepository.findByUser(userId, parseInt(limit, 10) || 50);
+
+    const emails = rows.map((e) => ({
+      id: e.id,
+      notificationType: e.notification_type,
+      recipientEmail: e.recipient_email,
+      subject: e.subject,
+      referenceId: e.reference_id || null,
+      status: e.status,
+      provider: e.provider,
+      attempts: parseInt(e.attempts || 0, 10),
+      sentAt: e.sent_at || null,
+      createdAt: e.created_at,
+    }));
+
+    res.json({ success: true, emails });
+  } catch (error) {
+    logger.error('getMyEmailHistory error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch email notification history.' });
   }
 };
