@@ -181,10 +181,11 @@ EXCEPTION WHEN unique_violation THEN
     RAISE NOTICE 'Skipped idx_withdrawals_tx_hash_lower_unique due to existing duplicate tx_hash rows.';
 END $$;
 
--- ---- 6. notifications: new payment & withdrawal lifecycle types -----------
-ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
-ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
-    CHECK (type IN (
+-- ---- 6. notifications: new payment & withdrawal lifecycle types (non-narrowing)
+DO $$
+DECLARE
+    constraint_def TEXT;
+    required_types TEXT[] := ARRAY[
         'registration_success',
         'phone_verified',
         'payment_submitted',
@@ -202,7 +203,55 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
         'withdrawal_failed',
         'account_warning',
         'security_event'
-    ));
+    ];
+    missing_type BOOLEAN := false;
+    t TEXT;
+BEGIN
+    SELECT pg_get_constraintdef(c.oid)
+    INTO constraint_def
+    FROM pg_constraint c
+    JOIN pg_class r ON r.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = r.relnamespace
+    WHERE n.nspname = current_schema()
+      AND r.relname = 'notifications'
+      AND c.conname = 'notifications_type_check'
+    LIMIT 1;
+
+    IF constraint_def IS NULL THEN
+        missing_type := true;
+    ELSE
+        FOREACH t IN ARRAY required_types LOOP
+            IF position('''' || t || '''' IN constraint_def) = 0 THEN
+                missing_type := true;
+                EXIT;
+            END IF;
+        END LOOP;
+    END IF;
+
+    IF missing_type THEN
+        ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+        ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
+            CHECK (type IN (
+                'registration_success',
+                'phone_verified',
+                'payment_submitted',
+                'payment_success',
+                'payment_failed',
+                'payment_resubmission_requested',
+                'referral_qualified',
+                'reward_credited',
+                'withdrawal_requested',
+                'withdrawal_approved',
+                'withdrawal_processing',
+                'withdrawal_paid',
+                'withdrawal_rejected',
+                'withdrawal_completed',
+                'withdrawal_failed',
+                'account_warning',
+                'security_event'
+            ));
+    END IF;
+END $$;
 
 -- ---- 7. admin_logs: target_payment_id -------------------------------------
 ALTER TABLE admin_logs ADD COLUMN IF NOT EXISTS target_payment_id UUID DEFAULT NULL REFERENCES registration_payments(id) ON DELETE SET NULL;

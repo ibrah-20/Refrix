@@ -142,10 +142,11 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_created
 
 ALTER TABLE support_tickets ENABLE ROW LEVEL SECURITY;
 
--- ---- 5. notifications: extend allowed in-app notification types ------------
-ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
-ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
-    CHECK (type IN (
+-- ---- 5. notifications: extend allowed in-app notification types (non-narrowing)
+DO $$
+DECLARE
+    constraint_def TEXT;
+    required_types TEXT[] := ARRAY[
         'registration_success',
         'phone_verified',
         'email_verified',
@@ -167,7 +168,59 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
         'support_ticket_updated',
         'account_warning',
         'security_event'
-    ));
+    ];
+    missing_type BOOLEAN := false;
+    t TEXT;
+BEGIN
+    SELECT pg_get_constraintdef(c.oid)
+    INTO constraint_def
+    FROM pg_constraint c
+    JOIN pg_class r ON r.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = r.relnamespace
+    WHERE n.nspname = current_schema()
+      AND r.relname = 'notifications'
+      AND c.conname = 'notifications_type_check'
+    LIMIT 1;
+
+    IF constraint_def IS NULL THEN
+        missing_type := true;
+    ELSE
+        FOREACH t IN ARRAY required_types LOOP
+            IF position('''' || t || '''' IN constraint_def) = 0 THEN
+                missing_type := true;
+                EXIT;
+            END IF;
+        END LOOP;
+    END IF;
+
+    IF missing_type THEN
+        ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+        ALTER TABLE notifications ADD CONSTRAINT notifications_type_check
+            CHECK (type IN (
+                'registration_success',
+                'phone_verified',
+                'email_verified',
+                'password_changed',
+                'payment_submitted',
+                'payment_success',
+                'payment_failed',
+                'payment_resubmission_requested',
+                'referral_qualified',
+                'reward_credited',
+                'withdrawal_requested',
+                'withdrawal_approved',
+                'withdrawal_processing',
+                'withdrawal_paid',
+                'withdrawal_rejected',
+                'withdrawal_completed',
+                'withdrawal_failed',
+                'support_ticket_created',
+                'support_ticket_updated',
+                'account_warning',
+                'security_event'
+            ));
+    END IF;
+END $$;
 
 -- ---- 6. Least-privilege Supabase RLS SELECT policies -----------------------
 DO $$
