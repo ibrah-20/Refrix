@@ -10,9 +10,9 @@ const withdrawalRepository = {
       amount,
       phoneNumber = null,
       rail = 'usdt_bep20',
-      network = 'BEP20',
+      network,
       tokenContract = null,
-      chainId = 56,
+      chainId,
       currency = 'USDT',
       payoutAddressSnapshot = null,
       networkFee = null,
@@ -22,6 +22,21 @@ const withdrawalRepository = {
       sourceCompanyAmount = 0.00,
       idempotencyKey = null,
     } = withdrawalData;
+
+    const effectiveRail = rail || 'usdt_bep20';
+    let effectiveNetwork = null;
+    let effectiveChainId = null;
+
+    if (effectiveRail === 'mpesa') {
+      effectiveNetwork = null;
+      effectiveChainId = null;
+    } else if (effectiveRail === 'usdt_trc20') {
+      effectiveNetwork = network || 'TRC20';
+      effectiveChainId = chainId !== undefined ? chainId : null;
+    } else {
+      effectiveNetwork = network || 'BEP20';
+      effectiveChainId = chainId !== undefined ? chainId : 56;
+    }
 
     const sql = `
       INSERT INTO withdrawals (user_id, amount, phone_number, status, admin_note, source_referral_amount, source_company_amount, rail, network, token_contract, chain_id, currency, payout_address_snapshot, network_fee, idempotency_key)
@@ -36,10 +51,10 @@ const withdrawalRepository = {
       adminNote,
       sourceReferralAmount,
       sourceCompanyAmount,
-      rail,
-      network,
+      effectiveRail,
+      effectiveNetwork,
       tokenContract,
-      chainId,
+      effectiveChainId,
       currency,
       payoutAddressSnapshot,
       networkFee,

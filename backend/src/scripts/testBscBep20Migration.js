@@ -31,7 +31,11 @@ const {
   adminLogRepository,
   registrationPaymentRepository,
   emailNotificationRepository,
+  fraudFlagRepository,
 } = require('../repositories');
+
+const realWithdrawalCreate = withdrawalRepository.create;
+const realCreateTransfer = cryptoPaymentRepository.createTransfer;
 
 const { keccak256Hex } = require('../utils/keccak256');
 const { toChecksumAddress, validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
@@ -52,7 +56,7 @@ const {
   resetRpcTransport,
   resetMetadataCache,
 } = require('../services/bscVerification');
-const { evaluateTransfer } = require('../services/paymentSettlement');
+const { evaluateTransfer, settleTransfer } = require('../services/paymentSettlement');
 const { getUsdtCompanyAccounting } = require('../services/accounting');
 const { renderTemplate } = require('../services/emailTemplates');
 const authController = require('../controllers/authController');
@@ -812,13 +816,215 @@ function mockRes() {
     'completed'
   );
 
-  // 14e. Migration 006 preserves historical mpesa (network NULL) & TRC20 (network 'TRC20') rows
+  // 14e. Migration 006 hardening assertions: preserves historical mpesa/TRC20, safe defaults, fail-fast duplicate check, index verification, no nested BEGIN/COMMIT
   const mig006Sql = fs.readFileSync(
     path.join(__dirname, '../config/migrations/006_migrate_trc20_to_bep20.sql'),
     'utf8'
   );
   assert.ok(mig006Sql.includes("WHERE rail = 'usdt_trc20'"), 'Migration 006 must preserve usdt_trc20 network backfill');
   assert.ok(mig006Sql.includes("WHERE rail = 'mpesa'"), 'Migration 006 must keep mpesa withdrawals network NULL');
+  assert.ok(mig006Sql.includes('WHERE tx_hash IS NOT NULL'), 'Migration 006 duplicate check must exclude NULL tx_hash rows');
+  assert.ok(mig006Sql.includes('ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT NULL'), 'Migration 006 must keep withdrawals.network default NULL');
+  assert.strictEqual(/ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT\s+'BEP20'/i.test(mig006Sql), false, 'Migration 006 must not default withdrawals.network to BEP20');
+  assert.ok(mig006Sql.includes('withdrawals_network_rail_check'), 'Migration 006 must enforce rail/network consistency');
+  assert.ok(/withdrawals_destination_required[\s\S]*?NOT VALID/i.test(mig006Sql), 'Migration 006 destination constraint must be NOT VALID');
+  assert.ok(mig006Sql.includes('pg_get_indexdef'), 'Migration 006 must verify unique index expression via pg_get_indexdef');
+  assert.strictEqual(/EXCEPTION WHEN unique_violation/i.test(mig006Sql), false, 'Migration 006 must fail fast rather than swallow unique_violation');
+  const trimmedSqlLines = mig006Sql
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('--'));
+  assert.notStrictEqual(trimmedSqlLines[0], 'BEGIN;', 'Migration 006 file must not start with BEGIN;');
+  assert.notStrictEqual(trimmedSqlLines[trimmedSqlLines.length - 1], 'COMMIT;', 'Migration 006 file must not end with COMMIT;');
+
+  // 16. withdrawalRepository.create derives network & chainId safely from rail
+  const capturedWithdrawals = [];
+  const mockWithdrawalDb = {
+    query: async (sql, params) => {
+      capturedWithdrawals.push({ sql, params });
+      return {
+        rows: [{
+          id: 'w-test',
+          rail: params[7],
+          network: params[8],
+          chain_id: params[10],
+        }],
+      };
+    },
+  };
+  await realWithdrawalCreate({
+    userId: 'u1',
+    amount: '15.00',
+    phoneNumber: '254700000000',
+    rail: 'mpesa',
+    currency: 'KES',
+  }, mockWithdrawalDb);
+  await realWithdrawalCreate({
+    userId: 'u1',
+    amount: '15.00',
+    phoneNumber: '254700000000',
+    rail: 'mpesa',
+    network: 'BEP20',
+    chainId: 56,
+    currency: 'KES',
+  }, mockWithdrawalDb);
+  await realWithdrawalCreate({
+    userId: 'u1',
+    amount: '15.00',
+    rail: 'usdt_trc20',
+    payoutAddressSnapshot: 'TTestAddress123456789012345678901234',
+  }, mockWithdrawalDb);
+  await realWithdrawalCreate({
+    userId: 'u1',
+    amount: '15.00',
+    rail: 'usdt_bep20',
+    payoutAddressSnapshot: MEMBER_PAYOUT_1,
+  }, mockWithdrawalDb);
+
+  assert.strictEqual(capturedWithdrawals[0].params[7], 'mpesa');
+  assert.strictEqual(capturedWithdrawals[0].params[8], null, 'mpesa withdrawal must store network = NULL');
+  assert.strictEqual(capturedWithdrawals[0].params[10], null, 'mpesa withdrawal must store chainId = NULL');
+  assert.strictEqual(capturedWithdrawals[1].params[8], null, 'mpesa withdrawal must force network = NULL even if overridden');
+  assert.strictEqual(capturedWithdrawals[1].params[10], null, 'mpesa withdrawal must force chainId = NULL even if overridden');
+  assert.strictEqual(capturedWithdrawals[2].params[7], 'usdt_trc20');
+  assert.strictEqual(capturedWithdrawals[2].params[8], 'TRC20');
+  assert.strictEqual(capturedWithdrawals[2].params[10], null);
+  assert.strictEqual(capturedWithdrawals[3].params[7], 'usdt_bep20');
+  assert.strictEqual(capturedWithdrawals[3].params[8], 'BEP20');
+  assert.strictEqual(capturedWithdrawals[3].params[10], 56);
+
+  // 17. cryptoPaymentRepository.createTransfer uses generic ON CONFLICT DO NOTHING & lowercases hash
+  let capturedTransferInsert = null;
+  const mockTransferDb = {
+    query: async (sql, params) => {
+      capturedTransferInsert = { sql, params };
+      return { rows: [] };
+    },
+  };
+  const mixedCaseHash = '0x' + 'AB'.repeat(32);
+  const transferConflictResult = await realCreateTransfer({
+    sessionId: 'sess-1',
+    txHash: mixedCaseHash,
+    amount: '4.000000',
+  }, mockTransferDb);
+  assert.strictEqual(transferConflictResult, null);
+  assert.ok(
+    /ON CONFLICT DO NOTHING RETURNING \*/i.test(capturedTransferInsert.sql),
+    'createTransfer must use generic ON CONFLICT DO NOTHING RETURNING * to catch functional LOWER(tx_hash) conflicts'
+  );
+  assert.strictEqual(capturedTransferInsert.sql.includes('ON CONFLICT (tx_hash)'), false);
+  assert.strictEqual(capturedTransferInsert.params[1], mixedCaseHash.toLowerCase());
+
+  // 18. adminController.approveRegistrationPayment returns HTTP 409 on PostgreSQL 23505 unique violation
+  const origWithTx = db.withTransaction;
+  const origGetSettings = systemSettingsRepository.getSettings;
+  const origRegFindById = registrationPaymentRepository.findById;
+  const origAutoVerifyEnv = process.env.BSC_AUTO_VERIFY_ENABLED;
+  let userActivatedDuring23505 = false;
+  try {
+    process.env.BSC_AUTO_VERIFY_ENABLED = 'false';
+    systemSettingsRepository.getSettings = async () => ({ bsc_confirmation_requirement: 15 });
+    registrationPaymentRepository.findById = async () => null;
+    db.withTransaction = async () => {
+      const pgErr = new Error('duplicate key value violates unique constraint "idx_crypto_transfers_tx_hash_lower_unique"');
+      pgErr.code = '23505';
+      throw pgErr;
+    };
+
+    const req23505 = {
+      params: { paymentId: 'pay-23505' },
+      body: {
+        verificationChecklist: {
+          contractVerified: true,
+          networkVerified: true,
+          amountVerified: true,
+          recipientVerified: true,
+          statusAndConfirmationsVerified: true,
+          notPreviouslyCredited: true,
+        },
+      },
+      user: { id: 'admin-1' },
+      ip: '127.0.0.1',
+    };
+    const res23505 = {
+      statusCode: 200,
+      payload: null,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.payload = body; return this; },
+    };
+    await adminController.approveRegistrationPayment(req23505, res23505);
+    assert.strictEqual(res23505.statusCode, 409);
+    assert.strictEqual(res23505.payload.code, 'TXID_ALREADY_CREDITED');
+    assert.strictEqual(userActivatedDuring23505, false);
+  } finally {
+    process.env.BSC_AUTO_VERIFY_ENABLED = origAutoVerifyEnv;
+    db.withTransaction = origWithTx;
+    systemSettingsRepository.getSettings = origGetSettings;
+    registrationPaymentRepository.findById = origRegFindById;
+  }
+
+  // 19. paymentSettlement.settleTransfer flags replay without crediting balances on duplicate transfer
+  const origSettleWithTx = db.withTransaction;
+  const origSessForUpdate = cryptoPaymentRepository.findByIdForUpdate;
+  const origCreateTransfer = cryptoPaymentRepository.createTransfer;
+  const origFindTransferByTx = cryptoPaymentRepository.findTransferByTxHash;
+  const origFraudCreate = fraudFlagRepository.create;
+  const origUserFindForUpdate = userRepository.findByIdForUpdate;
+  const origTxCreate = transactionRepository.create;
+  let fraudCreatedPayload = null;
+  let creditedUserOrTx = false;
+  try {
+    db.withTransaction = async (fn) => fn({ query: async () => ({ rows: [] }) });
+    cryptoPaymentRepository.findByIdForUpdate = async () => ({
+      id: 'sess-current',
+      user_id: 'user-replay',
+      status: 'pending',
+      transaction_id: 'tx-pending',
+      deposit_address: OFFICIAL_WALLET,
+      expected_amount: '4.000000',
+      expires_at: new Date(Date.now() + 60000),
+    });
+    cryptoPaymentRepository.createTransfer = async () => null;
+    cryptoPaymentRepository.findTransferByTxHash = async () => ({
+      id: 'tr-existing',
+      session_id: 'sess-other',
+    });
+    fraudFlagRepository.create = async (payload) => {
+      fraudCreatedPayload = payload;
+      return payload;
+    };
+    userRepository.findByIdForUpdate = async () => {
+      creditedUserOrTx = true;
+      return null;
+    };
+    transactionRepository.create = async () => {
+      creditedUserOrTx = true;
+      return null;
+    };
+
+    const settleRes = await settleTransfer({
+      sessionId: 'sess-current',
+      transfer: {
+        txHash: HASH_VALID_REG,
+        fromAddress: SENDER_WALLET,
+        toAddress: OFFICIAL_WALLET,
+        tokenContract: OFFICIAL_CONTRACT,
+        amount: '4.000000',
+        confirmations: 15,
+      },
+    });
+    assert.strictEqual(settleRes.outcome, 'duplicate_other_session');
+    assert.ok(fraudCreatedPayload && fraudCreatedPayload.userId === 'user-replay');
+    assert.strictEqual(creditedUserOrTx, false, 'Replay transfer must never credit balances or commissions');
+  } finally {
+    db.withTransaction = origSettleWithTx;
+    cryptoPaymentRepository.findByIdForUpdate = origSessForUpdate;
+    cryptoPaymentRepository.createTransfer = origCreateTransfer;
+    cryptoPaymentRepository.findTransferByTxHash = origFindTransferByTx;
+    fraudFlagRepository.create = origFraudCreate;
+    userRepository.findByIdForUpdate = origUserFindForUpdate;
+    transactionRepository.create = origTxCreate;
+  }
 
   // 15. QR matrix check for 42-char BSC receiving address & frontend TRC20-address/secret scan
   const qrPath = path.join(__dirname, '../../../frontend/lib/qr.js');
@@ -843,7 +1049,7 @@ function mockRes() {
   };
   scanFrontend(frontendDir);
 
-  console.log('All 15 BSC BEP20 migration checks passed');
+  console.log('All 19 BSC BEP20 migration checks passed');
 })().catch((err) => {
   resetRpcTransport();
   resetMetadataCache();

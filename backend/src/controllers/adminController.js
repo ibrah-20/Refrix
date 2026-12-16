@@ -635,6 +635,13 @@ exports.approveRegistrationPayment = async (req, res) => {
     if (error.status && error.userMessage) {
       return res.status(error.status).json({ success: false, code: error.code, message: error.userMessage });
     }
+    if (error.code === '23505') {
+      return res.status(409).json({
+        success: false,
+        code: 'TXID_ALREADY_CREDITED',
+        message: 'This blockchain transaction ID has already been credited.',
+      });
+    }
     logger.error('Approve registration payment error:', error);
     res.status(500).json({ success: false, message: 'Failed to approve registration payment.' });
   }

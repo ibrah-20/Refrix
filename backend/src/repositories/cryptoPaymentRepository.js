@@ -50,7 +50,7 @@ const cryptoPaymentRepository = {
       `INSERT INTO crypto_transfers
         (session_id, tx_hash, from_address, to_address, token_contract, amount, confirmations, block_number, raw_payload, matched_at, network, chain_id, raw_amount_wei, token_decimals)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-       ON CONFLICT (tx_hash) DO NOTHING RETURNING *`,
+       ON CONFLICT DO NOTHING RETURNING *`,
       [sessionId, normalizedHash, fromAddress, toAddress, tokenContract, amount, confirmations, blockNumber,
         rawPayload ? JSON.stringify(rawPayload) : null, matchedAt, network, chainId, rawAmountWei, tokenDecimals]
     );

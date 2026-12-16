@@ -5,6 +5,25 @@
 -- Preserves ALL historical TRC20 transactions, balances, referrals, and audit logs.
 -- ============================================================================
 
+-- ---- 0. Fail-fast pre-check: abort if crypto_transfers has duplicate tx_hash (case-insensitive)
+DO $$
+DECLARE
+    dup_groups INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO dup_groups
+    FROM (
+        SELECT LOWER(tx_hash)
+        FROM crypto_transfers
+        WHERE tx_hash IS NOT NULL
+        GROUP BY LOWER(tx_hash)
+        HAVING COUNT(*) > 1
+    ) duplicates;
+
+    IF dup_groups > 0 THEN
+        RAISE EXCEPTION 'Migration 006 aborted: found % duplicate LOWER(tx_hash) group(s) in crypto_transfers. Inspect duplicates before retrying.', dup_groups;
+    END IF;
+END $$;
+
 -- ---- 1. users: default payout network to BEP20 while preserving TRC20 history
 ALTER TABLE users ALTER COLUMN payout_address_network SET DEFAULT 'BEP20';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_payout_address_network_check;
@@ -91,7 +110,7 @@ ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_destination_requir
 ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_destination_required CHECK (
     (rail = 'mpesa' AND phone_number IS NOT NULL)
     OR (rail IN ('usdt_trc20', 'usdt_bep20') AND payout_address_snapshot IS NOT NULL)
-);
+) NOT VALID;
 
 UPDATE withdrawals
 SET network = 'TRC20'
@@ -103,8 +122,15 @@ SET network = NULL
 WHERE rail = 'mpesa'
   AND network IS NOT NULL;
 
+ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_network_rail_check;
+ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_network_rail_check CHECK (
+    (rail = 'mpesa' AND network IS NULL)
+    OR (rail = 'usdt_trc20' AND network = 'TRC20')
+    OR (rail = 'usdt_bep20' AND network = 'BEP20')
+);
+
 ALTER TABLE withdrawals ALTER COLUMN rail SET DEFAULT 'usdt_bep20';
-ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT 'BEP20';
+ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT NULL;
 
 -- ---- 6. crypto_payment_sessions & crypto_transfers: BEP20 metadata & replay guard
 ALTER TABLE crypto_payment_sessions ALTER COLUMN network SET DEFAULT 'BEP20';
@@ -123,12 +149,32 @@ ALTER TABLE crypto_transfers DROP CONSTRAINT IF EXISTS crypto_transfers_network_
 ALTER TABLE crypto_transfers ADD CONSTRAINT crypto_transfers_network_check
     CHECK (network IS NULL OR network IN ('BEP20', 'TRC20'));
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_crypto_transfers_tx_hash_lower_unique
+    ON crypto_transfers (LOWER(tx_hash));
+
 DO $$
+DECLARE
+    idx_is_unique BOOLEAN;
+    idx_def TEXT;
 BEGIN
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_crypto_transfers_tx_hash_lower_unique
-        ON crypto_transfers (LOWER(tx_hash));
-EXCEPTION WHEN unique_violation THEN
-    RAISE NOTICE 'Skipped idx_crypto_transfers_tx_hash_lower_unique due to existing mixed-case duplicate tx_hash rows.';
+    SELECT i.indisunique, pg_get_indexdef(i.indexrelid)
+    INTO idx_is_unique, idx_def
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE i.indrelid = 'crypto_transfers'::regclass
+      AND c.relname = 'idx_crypto_transfers_tx_hash_lower_unique';
+
+    IF idx_def IS NULL THEN
+        RAISE EXCEPTION 'Migration 006 aborted: idx_crypto_transfers_tx_hash_lower_unique does not exist after creation attempt.';
+    END IF;
+
+    IF idx_is_unique IS NOT TRUE THEN
+        RAISE EXCEPTION 'Migration 006 aborted: idx_crypto_transfers_tx_hash_lower_unique is not a UNIQUE index (%).', idx_def;
+    END IF;
+
+    IF LOWER(idx_def) NOT LIKE '%lower((tx_hash)::text)%' AND LOWER(idx_def) NOT LIKE '%lower(tx_hash)%' THEN
+        RAISE EXCEPTION 'Migration 006 aborted: idx_crypto_transfers_tx_hash_lower_unique has unexpected definition: %', idx_def;
+    END IF;
 END $$;
 
 -- ---- 7. Sync schema_migrations tracking if already initialized -------------
