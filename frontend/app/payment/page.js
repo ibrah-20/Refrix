@@ -321,6 +321,9 @@ export default function RegistrationPaymentPage() {
               <span className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
                 Network: {info?.networkName || `BNB Smart Chain (${info?.network || 'BEP20'})`}
               </span>
+              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700">
+                Chain ID: {info?.chainId || 56}
+              </span>
             </div>
           </div>
 
@@ -397,7 +400,7 @@ export default function RegistrationPaymentPage() {
                   <ol className="list-decimal list-inside space-y-1 text-slate-400">
                     <li>
                       Ensure Refrix receives exactly <strong className="text-white">{info.registrationFee?.usdt} USDT NET</strong> using the{' '}
-                      <strong className="text-white">BNB Smart Chain (BEP20)</strong> network (add your exchange&apos;s withdrawal fee if it is deducted from the entered amount).
+                      <strong className="text-white">BNB Smart Chain (BEP20 — Chain ID: {info?.chainId || 56})</strong> network (add your exchange&apos;s withdrawal fee if it is deducted from the entered amount).
                     </li>
                     <li>Copy the 66-character <strong className="text-white">0x...</strong> transaction hash (TXID) from Binance, Trust Wallet, or BscScan.</li>
                     <li>Take a clear screenshot of the completed transfer confirmation and upload both below.</li>
