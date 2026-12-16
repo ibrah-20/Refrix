@@ -409,6 +409,9 @@ export default function RegistrationPaymentPage() {
         </div>
       )}
 
+      {/* Recommended BEP20-Compatible Exchanges (immediately below deposit wallet, above proof form) */}
+      {!isActivated && <RecommendedExchanges />}
+
       {/* Submission form */}
       {canSubmit && (
         <form onSubmit={handleSubmit} className="card space-y-5">
@@ -473,9 +476,6 @@ export default function RegistrationPaymentPage() {
 
       {/* Step-by-Step USDT (BEP20) Deposit Guide */}
       {!isActivated && <UsdtDepositGuide fee={info?.registrationFee?.usdt} />}
-
-      {/* Recommended BEP20-Compatible Exchanges */}
-      {!isActivated && <RecommendedExchanges />}
 
       {/* Email verification & Payment support */}
       {user && user.emailVerified === false && (
