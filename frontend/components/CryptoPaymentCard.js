@@ -83,7 +83,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
             <Money amount={session.amount} size="xl" />
           </div>
           <div className="text-xs text-slate-400">
-            Network: <span className="text-white font-semibold">BNB Smart Chain (BEP20)</span> · Chain ID: <span className="text-white font-semibold">{session.chainId || 56}</span> · Token: <span className="text-white font-semibold">USDT</span>
+            Network: <span className="text-white font-semibold">BNB Smart Chain (BEP20)</span> · Token: <span className="text-white font-semibold">USDT</span>
           </div>
           <div>
             <p className="text-xs text-slate-400 mb-1">Deposit address</p>

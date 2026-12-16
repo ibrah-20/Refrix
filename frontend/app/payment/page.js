@@ -321,9 +321,6 @@ export default function RegistrationPaymentPage() {
               <span className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
                 Network: {info?.networkName || `BNB Smart Chain (${info?.network || 'BEP20'})`}
               </span>
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700">
-                Chain ID: {info?.chainId || 56}
-              </span>
             </div>
           </div>
 
@@ -359,14 +356,11 @@ export default function RegistrationPaymentPage() {
                     </button>
                   </div>
                   <p className="text-xs text-amber-300/90 mt-1.5">
-                    This is Refrix&apos;s official receiving wallet for registration fees. Send <strong>USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20)</strong> only — sending on the wrong network can result in permanent loss of funds.
+                    This is Refrix&apos;s official receiving wallet for registration fees. Send <strong>USDT on BNB Smart Chain (BEP20)</strong> only from any compatible wallet or exchange — sending on the wrong network can result in permanent loss of funds.
                   </p>
                 </div>
 
                 <div className="text-xs text-slate-400 space-y-1">
-                  <p>
-                    BSC USDT Contract: <span className="font-mono text-slate-300 break-all">{info.tokenContract}</span>
-                  </p>
                   <p className="text-slate-300 leading-relaxed">{info.instructions}</p>
                 </div>
 
@@ -377,7 +371,7 @@ export default function RegistrationPaymentPage() {
                   </p>
                   <p className="leading-relaxed text-amber-100/90">
                     Refrix requires a full <strong className="text-white">{info.registrationFee?.usdt || '4.00'} USDT NET</strong> received in the platform wallet.
-                    Exchanges such as Binance may deduct their withdrawal fee from the amount you enter instead of adding it on top.
+                    You can send USDT from any compatible wallet or exchange that supports BNB Smart Chain (BEP20). Some exchanges (for example, Binance) deduct their withdrawal fee from the amount you enter instead of adding it on top.
                   </p>
                   <p className="leading-relaxed text-amber-100/90">
                     <strong className="text-white">Illustrative example:</strong> If your exchange shows a{' '}
@@ -400,9 +394,9 @@ export default function RegistrationPaymentPage() {
                   <ol className="list-decimal list-inside space-y-1 text-slate-400">
                     <li>
                       Ensure Refrix receives exactly <strong className="text-white">{info.registrationFee?.usdt} USDT NET</strong> using the{' '}
-                      <strong className="text-white">BNB Smart Chain (BEP20 — Chain ID: {info?.chainId || 56})</strong> network (add your exchange&apos;s withdrawal fee if it is deducted from the entered amount).
+                      <strong className="text-white">BNB Smart Chain (BEP20)</strong> network from any compatible wallet or exchange (add your wallet or exchange&apos;s withdrawal fee if it is deducted from the entered amount).
                     </li>
-                    <li>Copy the 66-character <strong className="text-white">0x...</strong> transaction hash (TXID) from Binance, Trust Wallet, or BscScan.</li>
+                    <li>Copy the 66-character <strong className="text-white">0x...</strong> transaction hash (TXID) from your wallet or exchange (for example, Binance, Trust Wallet, or BscScan).</li>
                     <li>Take a clear screenshot of the completed transfer confirmation and upload both below.</li>
                   </ol>
                 </div>

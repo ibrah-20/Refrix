@@ -28,7 +28,7 @@ export default function UsdtDepositGuide({ fee }) {
       num: '1',
       icon: Wallet,
       title: 'Step 1: Open Your Crypto Wallet',
-      body: 'Open a cryptocurrency wallet or exchange that supports USDT withdrawals through BNB Smart Chain (BEP20), such as Binance or another compatible wallet.',
+      body: 'Open any cryptocurrency wallet or exchange that supports USDT withdrawals through BNB Smart Chain (BEP20) — for example, Binance, Trust Wallet, or another compatible wallet or exchange.',
     },
     {
       num: '2',
@@ -46,8 +46,8 @@ export default function UsdtDepositGuide({ fee }) {
       num: '4',
       icon: Network,
       title: 'Step 4: Select BNB Smart Chain (BEP20)',
-      badge: 'BNB Smart Chain (BEP20) · Chain ID: 56',
-      body: 'Choose BNB Smart Chain (BEP20, Chain ID: 56) as the withdrawal network.',
+      badge: 'BNB Smart Chain (BEP20)',
+      body: 'Choose BNB Smart Chain (BEP20) as the withdrawal network.',
       importantNote: 'IMPORTANT: Do not select TRC20, ERC20, Solana or another unsupported network.',
       highlight: true,
     },
@@ -64,7 +64,7 @@ export default function UsdtDepositGuide({ fee }) {
       body: `The required registration payment is ${feeDisplay} NET RECEIVED by Refrix. Exchanges may deduct network fees from the entered amount.`,
       exampleRows: [
         { label: 'Required amount received', value: feeDisplay },
-        { label: 'Illustrative Binance network fee', value: '0.01 USDT' },
+        { label: 'Illustrative exchange network fee (e.g., Binance)', value: '0.01 USDT' },
         { label: 'Amount to enter if that fee is deducted', value: exampleEnterDisplay },
         { label: 'Expected amount received', value: feeDisplay, emphasize: true },
       ],
