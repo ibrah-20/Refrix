@@ -180,7 +180,7 @@ function renderBaseLayout({
                     <span style="color:#ffffff;font-size:20px;font-weight:800;vertical-align:middle;">Ref<span style="color:#4ade80;">rix</span></span>
                   </td>
                   <td align="right" style="color:#94a3b8;font-size:12px;font-weight:500;">
-                    USDT (TRC20) Platform
+                    USDT (BEP20) Platform
                   </td>
                 </tr>
               </table>
@@ -269,9 +269,9 @@ function renderTemplate(notificationType, rawData = {}) {
         { label: 'Created On', value: dateDisplay },
       ];
       const intro =
-        'Your Refrix account has been created, but your account is NOT activated yet. Complete email confirmation and submit your USDT (TRC20) registration payment for admin verification to unlock your referral code and wallet.';
+        'Your Refrix account has been created, but your account is NOT activated yet. Complete email confirmation and submit your USDT (BEP20 — BNB Smart Chain) registration payment for verification to unlock your referral code and wallet.';
       const noteText =
-        'Important: Your account and referral earnings remain locked until your email is confirmed and an administrator verifies your registration payment on the TRON blockchain.';
+        'Important: Your account and referral earnings remain locked until your email is confirmed and your registration payment is verified on BNB Smart Chain (BEP20).';
       return {
         subject,
         html: renderBaseLayout({
@@ -284,7 +284,7 @@ function renderTemplate(notificationType, rawData = {}) {
           detailsRows,
           ctaLabel: 'Go to Registration Payment',
           ctaUrl: paymentUrl,
-          noteHtml: `<strong>Next steps:</strong> Confirm your email using the separate verification message we sent, then submit your USDT (TRC20) registration payment at <a href="${escapeHtml(paymentUrl)}" style="color:#16a34a;">Refrix Payment Verification</a>.`,
+          noteHtml: `<strong>Next steps:</strong> Confirm your email using the separate verification message we sent, then submit your USDT (BEP20) registration payment at <a href="${escapeHtml(paymentUrl)}" style="color:#16a34a;">Refrix Payment Verification</a>.`,
           supportEmail,
         }),
         text: buildTextEmail({
@@ -354,7 +354,7 @@ function renderTemplate(notificationType, rawData = {}) {
         { label: 'Activated On', value: dateDisplay },
       ];
       const intro =
-        'Welcome to Refrix! Your registration payment has been verified and your account is officially activated. You can now share your referral link, track Level 1 & Level 2 commissions, and request USDT (TRC20) withdrawals once eligible.';
+        'Welcome to Refrix! Your registration payment has been verified and your account is officially activated. You can now share your referral link, track Level 1 & Level 2 commissions, and request USDT (BEP20) withdrawals once eligible.';
       return {
         subject,
         html: renderBaseLayout({
@@ -367,7 +367,7 @@ function renderTemplate(notificationType, rawData = {}) {
           detailsRows,
           ctaLabel: 'Open Your Dashboard',
           ctaUrl: dashboardUrl,
-          noteHtml: `Keep your TRON (TRC20) payout address updated in your dashboard before requesting withdrawals.`,
+          noteHtml: `Keep your BNB Smart Chain (BEP20) payout address updated in your dashboard before requesting withdrawals.`,
           supportEmail,
         }),
         text: buildTextEmail({
@@ -470,17 +470,18 @@ function renderTemplate(notificationType, rawData = {}) {
         : 'Refrix Payment Proof Received — Pending Verification';
       const amount = safeText(rawData.amount, '4.00 USDT');
       const paymentRef = safeText(rawData.payment_reference, '');
+      const netLabel = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Payment Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
-        { label: 'Payment Reference / TXID', value: paymentRef, mono: true },
-        { label: 'Status', value: 'Pending Admin Verification' },
+        { label: 'Network', value: netLabel },
+        { label: 'Payment Reference / TX Hash', value: paymentRef, mono: true },
+        { label: 'Status', value: 'Pending Verification' },
         { label: 'Submitted On', value: dateDisplay },
       ];
       const intro = isResub
-        ? 'We have received your updated registration payment evidence. Our verification team will review your TRON (TRC20) transaction shortly.'
-        : 'We have received your registration payment proof and placed it in our verification queue. Your account remains in pending payment status until an administrator verifies your transaction on the TRON blockchain.';
+        ? `We have received your updated registration payment evidence. Our verification team will review your ${netLabel} transaction shortly.`
+        : `We have received your registration payment proof and placed it in our verification queue. Your account remains in pending payment status until your transaction is verified on ${netLabel}.`;
       return {
         subject,
         html: renderBaseLayout({
@@ -513,17 +514,19 @@ function renderTemplate(notificationType, rawData = {}) {
       const amount = safeText(rawData.amount, '4.00 USDT');
       const paymentRef = safeText(rawData.payment_reference, '');
       const referralCode = safeText(rawData.referral_code, '');
+      const netLabel = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Verified Amount', value: amount },
-        { label: 'Payment Reference / TXID', value: paymentRef, mono: true },
+        { label: 'Network', value: netLabel },
+        { label: 'Payment Reference / TX Hash', value: paymentRef, mono: true },
         { label: 'Payment Status', value: 'Verified & Approved' },
         { label: 'Account Status', value: 'Active' },
         { label: 'Referral Code', value: referralCode, mono: true },
         { label: 'Verification Date', value: dateDisplay },
       ];
       const intro =
-        'Your registration payment has been verified on the TRON (TRC20) blockchain and your Refrix account is now active.';
+        `Your registration payment has been verified on ${netLabel} and your Refrix account is now active.`;
       return {
         subject,
         html: renderBaseLayout({
@@ -536,7 +539,7 @@ function renderTemplate(notificationType, rawData = {}) {
           detailsRows,
           ctaLabel: 'Go to Dashboard',
           ctaUrl: dashboardUrl,
-          noteHtml: '<strong>Next steps:</strong> Share your referral link from your dashboard and save your TRON (TRC20) payout address when ready to withdraw.',
+          noteHtml: '<strong>Next steps:</strong> Share your referral link from your dashboard and save your BNB Smart Chain (BEP20) payout address when ready to withdraw.',
           supportEmail,
         }),
         text: buildTextEmail({
@@ -572,7 +575,7 @@ function renderTemplate(notificationType, rawData = {}) {
         ? 'An administrator reviewed your registration payment submission and requested updated proof before your account can be activated.'
         : 'Your registration payment submission could not be verified and was rejected. Your account remains in pending payment status.';
       const noteText =
-        `How to fix this: Sign in to Refrix, open the Registration Payment page (${paymentUrl}), verify you sent the exact USDT (TRC20) fee to the official deposit address, and submit a valid 64-character TRON TXID with a clear payment confirmation screenshot. Need help? Email ${supportEmail}.`;
+        `How to fix this: Sign in to Refrix, open the Registration Payment page (${paymentUrl}), verify you sent the exact USDT (BEP20) fee on BNB Smart Chain to the official receiving address, and submit a valid 0x... BSC transaction hash with a clear payment confirmation screenshot. Need help? Email ${supportEmail}.`;
       return {
         subject,
         html: renderBaseLayout({
@@ -585,7 +588,7 @@ function renderTemplate(notificationType, rawData = {}) {
           detailsRows,
           ctaLabel: 'Submit Corrected Payment Proof',
           ctaUrl: paymentUrl,
-          noteHtml: `<strong>How to resubmit:</strong> Open the <a href="${escapeHtml(paymentUrl)}" style="color:#16a34a;">Registration Payment page</a>, upload a clear transfer screenshot, and enter the valid 64-character TRON (TRC20) TXID. If you believe this is an error, contact <a href="mailto:${escapeHtml(supportEmail)}" style="color:#16a34a;">${escapeHtml(supportEmail)}</a>.`,
+          noteHtml: `<strong>How to resubmit:</strong> Open the <a href="${escapeHtml(paymentUrl)}" style="color:#16a34a;">Registration Payment page</a>, upload a clear transfer screenshot, and enter the valid 0x... BNB Smart Chain (BEP20) transaction hash. If you believe this is an error, contact <a href="mailto:${escapeHtml(supportEmail)}" style="color:#16a34a;">${escapeHtml(supportEmail)}</a>.`,
           supportEmail,
         }),
         text: buildTextEmail({
@@ -606,17 +609,18 @@ function renderTemplate(notificationType, rawData = {}) {
       const amount = safeText(rawData.amount, '');
       const wdRef = safeText(rawData.withdrawal_reference, '');
       const maskedAddr = maskWalletAddress(rawData.wallet_address);
+      const wdNet = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Withdrawal Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
+        { label: 'Network', value: wdNet },
         { label: 'Destination Wallet', value: maskedAddr, mono: true },
         { label: 'Withdrawal Reference', value: wdRef, mono: true },
         { label: 'Current Status', value: 'Pending Review' },
         { label: 'Requested On', value: dateDisplay },
       ];
       const intro =
-        'Your USDT (TRC20) withdrawal request has been received and the requested amount has been reserved from your available wallet balance while an administrator reviews it.';
+        `Your USDT (${rawData.network || 'BEP20'}) withdrawal request has been received and the requested amount has been reserved from your available wallet balance while an administrator reviews it.`;
       return {
         subject,
         html: renderBaseLayout({
@@ -649,17 +653,18 @@ function renderTemplate(notificationType, rawData = {}) {
       const amount = safeText(rawData.amount, '');
       const wdRef = safeText(rawData.withdrawal_reference, '');
       const maskedAddr = maskWalletAddress(rawData.wallet_address);
+      const wdNet = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Withdrawal Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
+        { label: 'Network', value: wdNet },
         { label: 'Destination Wallet', value: maskedAddr, mono: true },
         { label: 'Withdrawal Reference', value: wdRef, mono: true },
         { label: 'Current Status', value: 'Approved (Queued — Funds Not Sent Yet)' },
         { label: 'Approved On', value: dateDisplay },
       ];
       const intro =
-        'Your withdrawal request has been approved by an administrator and queued for TRON (TRC20) settlement. Please note that funds have not been broadcast to the blockchain yet—you will receive a final completion email with your TXID once the transfer is sent.';
+        `Your withdrawal request has been approved by an administrator and queued for ${wdNet} settlement. Please note that funds have not been broadcast to the blockchain yet—you will receive a final completion email with your TXID once the transfer is sent.`;
       return {
         subject,
         html: renderBaseLayout({
@@ -689,21 +694,22 @@ function renderTemplate(notificationType, rawData = {}) {
     }
 
     case 'withdrawal_processing': {
-      const subject = 'Refrix Withdrawal Processing on TRON (TRC20)';
+      const wdNet = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
+      const subject = `Refrix Withdrawal Processing on ${wdNet}`;
       const amount = safeText(rawData.amount, '');
       const wdRef = safeText(rawData.withdrawal_reference, '');
       const maskedAddr = maskWalletAddress(rawData.wallet_address);
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Withdrawal Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
+        { label: 'Network', value: wdNet },
         { label: 'Destination Wallet', value: maskedAddr, mono: true },
         { label: 'Withdrawal Reference', value: wdRef, mono: true },
         { label: 'Current Status', value: 'Processing On-Chain Transfer' },
         { label: 'Updated On', value: dateDisplay },
       ];
       const intro =
-        'Your USDT (TRC20) withdrawal is currently being processed for payout. Once the blockchain transfer is confirmed, we will send your transaction ID (TXID).';
+        `Your USDT (${rawData.network || 'BEP20'}) withdrawal is currently being processed for payout. Once the blockchain transfer is confirmed, we will send your transaction ID (TXID).`;
       return {
         subject,
         html: renderBaseLayout({
@@ -736,10 +742,11 @@ function renderTemplate(notificationType, rawData = {}) {
       const wdRef = safeText(rawData.withdrawal_reference, '');
       const maskedAddr = maskWalletAddress(rawData.wallet_address);
       const reason = safeText(rawData.rejection_reason, 'Request could not be fulfilled.');
+      const wdNet = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Withdrawal Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
+        { label: 'Network', value: wdNet },
         { label: 'Destination Wallet', value: maskedAddr, mono: true },
         { label: 'Withdrawal Reference', value: wdRef, mono: true },
         { label: 'Current Status', value: 'Rejected (Refunded to Wallet Balance)' },
@@ -776,35 +783,40 @@ function renderTemplate(notificationType, rawData = {}) {
     }
 
     case 'withdrawal_completed': {
+      const wdNet = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TRON (TRC20)' : 'BNB Smart Chain (BEP20)';
+      const explorerName = String(rawData.network || 'BEP20').toUpperCase() === 'TRC20' ? 'TronScan' : 'BscScan';
       const subject = 'Refrix Withdrawal Completed — USDT Sent';
       const amount = safeText(rawData.amount, '');
       const wdRef = safeText(rawData.withdrawal_reference, '');
       const maskedAddr = maskWalletAddress(rawData.wallet_address);
       const txid = safeText(rawData.transaction_id, '');
-      const explorerUrl = safeText(rawData.explorer_url, txid ? `https://tronscan.org/#/transaction/${txid}` : '');
+      const fallbackUrl = txid
+        ? (explorerName === 'TronScan' ? `https://tronscan.org/#/transaction/${txid}` : `https://bscscan.com/tx/${txid}`)
+        : '';
+      const explorerUrl = safeText(rawData.explorer_url, fallbackUrl);
       const detailsRows = [
         { label: 'Member Name', value: userName },
         { label: 'Withdrawal Amount', value: amount },
-        { label: 'Network', value: 'TRON (TRC20)' },
+        { label: 'Network', value: wdNet },
         { label: 'Destination Wallet', value: maskedAddr, mono: true },
         { label: 'Withdrawal Reference', value: wdRef, mono: true },
         { label: 'Current Status', value: 'Completed / Paid' },
-        { label: 'Transaction TXID', value: txid, mono: true },
+        { label: 'Transaction Hash / TXID', value: txid, mono: true },
         { label: 'Completed On', value: dateDisplay },
       ];
       const intro =
-        'Your USDT (TRC20) withdrawal has been sent to your saved TRON wallet address. You can verify the transfer on TronScan using the transaction ID below.';
+        `Your USDT (${rawData.network || 'BEP20'}) withdrawal has been sent to your saved ${wdNet} wallet address. You can verify the transfer on ${explorerName} using the transaction hash below.`;
       return {
         subject,
         html: renderBaseLayout({
-          preheader: `Your ${amount} withdrawal has been sent on TRON (TRC20).`,
+          preheader: `Your ${amount} withdrawal has been sent on ${wdNet}.`,
           badgeText: 'Completed · Funds Sent',
           badgeTone: 'success',
           title: 'Withdrawal Completed & Sent',
           greeting: `Hello ${userName},`,
           intro,
           detailsRows,
-          ctaLabel: explorerUrl ? 'View Transaction on TronScan' : 'View Withdrawal History',
+          ctaLabel: explorerUrl ? `View Transaction on ${explorerName}` : 'View Withdrawal History',
           ctaUrl: explorerUrl || `${appUrl}/withdraw`,
           noteHtml: `If your wallet does not display the transfer after network confirmations, verify the TXID above or contact <a href="mailto:${escapeHtml(supportEmail)}" style="color:#16a34a;">${escapeHtml(supportEmail)}</a>.`,
           supportEmail,
@@ -814,7 +826,7 @@ function renderTemplate(notificationType, rawData = {}) {
           greeting: `Hello ${userName},`,
           intro,
           detailsRows,
-          ctaLabel: explorerUrl ? 'View on TronScan' : 'View Withdrawal History',
+          ctaLabel: explorerUrl ? `View on ${explorerName}` : 'View Withdrawal History',
           ctaUrl: explorerUrl || `${appUrl}/withdraw`,
           supportEmail,
         }),

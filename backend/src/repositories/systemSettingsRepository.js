@@ -53,6 +53,10 @@ const systemSettingsRepository = {
       platformDepositAddress: 'platform_deposit_address',
       usdtTokenContract: 'usdt_token_contract',
       paymentInstructions: 'payment_instructions',
+      activeNetwork: 'active_network',
+      bscDepositAddress: 'bsc_deposit_address',
+      bscUsdtContract: 'bsc_usdt_contract',
+      bscConfirmationRequirement: 'bsc_confirmation_requirement',
     };
 
     const sets = [];

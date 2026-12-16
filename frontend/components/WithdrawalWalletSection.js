@@ -16,7 +16,7 @@ import Link from 'next/link';
 import { withdrawalAPI, authAPI, walletAPI } from '../lib/api';
 import useAuthStore from '../lib/store';
 import usePublicConfig from '../lib/useConfig';
-import { isValidTronAddressFormat, tronScanTxUrl } from '../lib/tron';
+import { isValidBscAddressFormat, explorerTxUrl } from '../lib/bsc';
 import { OFFICIAL_SUPPORT_EMAIL } from '../lib/constants';
 import Money, { FxNote } from './Money';
 import clsx from 'clsx';
@@ -47,17 +47,17 @@ export function PayoutAddressBox({ user, hasActiveWithdrawal, onSaved }) {
   }, [user?.payoutAddress, editing]);
 
   const trimmed = value.trim();
-  const formatValid = !trimmed || isValidTronAddressFormat(trimmed);
+  const formatValid = !trimmed || isValidBscAddressFormat(trimmed);
 
   const save = async (e) => {
     e.preventDefault();
-    if (!isValidTronAddressFormat(trimmed)) {
-      return toast.error('Enter a valid 34-character TRON (TRC20) address starting with "T".');
+    if (!isValidBscAddressFormat(trimmed)) {
+      return toast.error('Enter a valid BNB Smart Chain (BEP20) 0x wallet address.');
     }
     setSaving(true);
     try {
       await authAPI.setPayoutAddress(trimmed);
-      toast.success('TRON (TRC20) payout address saved.');
+      toast.success('BNB Smart Chain (BEP20) payout address saved.');
       setEditing(false);
       onSaved && onSaved();
     } catch (err) {
@@ -71,9 +71,9 @@ export function PayoutAddressBox({ user, hasActiveWithdrawal, onSaved }) {
     <div className="card space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold text-white">TRON (TRC20) Receiving Wallet</h3>
+          <h3 className="font-semibold text-white">BNB Smart Chain (BEP20) Receiving Wallet</h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Your payout address must support <strong className="text-white">USDT on the TRON (TRC20)</strong> network. Never enter an ERC20 (0x...) or non-TRC20 address.
+            Your payout address must support <strong className="text-white">USDT on BNB Smart Chain (BEP20)</strong> (starting with 0x). Never enter a TRON (T...) or unsupported network address.
           </p>
         </div>
         {user?.payoutAddress && !editing && (
@@ -100,22 +100,22 @@ export function PayoutAddressBox({ user, hasActiveWithdrawal, onSaved }) {
         <form onSubmit={save} className="space-y-3">
           <input
             className="input font-mono text-sm"
-            placeholder="T... (34-character TRON TRC20 address)"
+            placeholder="0x... (42-character BNB Smart Chain BEP20 address)"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             required
           />
           {!formatValid && (
             <p className="text-xs text-red-400">
-              Invalid TRON format. Address must start with &quot;T&quot; and be 34 Base58 characters long.
+              Invalid BEP20 format. Enter a valid 42-character BNB Smart Chain address starting with &quot;0x&quot;.
             </p>
           )}
           <p className="text-xs text-yellow-400/90">
-            Verify this address supports USDT (TRC20). Transfers sent to an unsupported or incorrect address cannot be recovered.
+            Verify this address supports USDT on BNB Smart Chain (BEP20). Transfers sent to an unsupported or incorrect address cannot be recovered.
           </p>
           <div className="flex gap-2">
             <button type="submit" disabled={saving || !trimmed || !formatValid} className="btn-primary text-sm py-2 px-4">
-              {saving ? 'Saving…' : 'Save TRC20 Address'}
+              {saving ? 'Saving…' : 'Save BEP20 Address'}
             </button>
             {user?.payoutAddress && (
               <button type="button" onClick={() => setEditing(false)} className="btn-secondary text-sm py-2 px-4">
@@ -175,16 +175,17 @@ export default function WithdrawalWalletSection({ adminStats = null, compact = f
 
   const hasActiveWithdrawal = withdrawals.some((w) => ['pending', 'approved', 'processing'].includes(w.status));
   const eligibility = wallet?.withdrawalEligibility;
+  const hasValidPayoutAddress = !!user?.payoutAddress && isValidBscAddressFormat(user.payoutAddress);
   const canSubmit =
     !loading &&
-    !!user?.payoutAddress &&
+    hasValidPayoutAddress &&
     !hasActiveWithdrawal &&
     wallet?.withdrawalsEnabled !== false &&
     (isAdmin || eligibility?.canWithdraw !== false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!user?.payoutAddress) return toast.error('Save your TRON (TRC20) payout address first.');
+    if (!hasValidPayoutAddress) return toast.error('Save a valid BNB Smart Chain (BEP20) payout address first.');
     if (!/^\d+(\.\d{1,6})?$/.test(amount.trim())) return toast.error('Enter a valid USDT amount.');
     if (Number(amount) < minUsdt) {
       return toast.error(`Minimum withdrawal amount is ${minUsdt.toFixed(2)} USDT.`);
@@ -273,7 +274,7 @@ export default function WithdrawalWalletSection({ adminStats = null, compact = f
                 required
               />
               <p className="text-xs text-slate-400 mt-1">
-                Minimum withdrawal: <strong className="text-white">{minUsdt.toFixed(2)} USDT</strong> (TRON TRC20). Only available earned commissions can be withdrawn.
+                Minimum withdrawal: <strong className="text-white">{minUsdt.toFixed(2)} USDT</strong> (BNB Smart Chain BEP20). Only available earned commissions can be withdrawn.
               </p>
             </div>
 
@@ -300,7 +301,7 @@ export default function WithdrawalWalletSection({ adminStats = null, compact = f
                 <span className="text-brand-400 font-bold text-right">{net ? `${net} USDT` : '—'}</span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Destination (TRC20)</span>
+                <span className="text-slate-400">Destination (BEP20)</span>
                 <span className="font-mono text-xs text-slate-300 break-all text-right">
                   {user?.payoutAddress || 'Not saved'}
                 </span>
@@ -365,12 +366,12 @@ export default function WithdrawalWalletSection({ adminStats = null, compact = f
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <span className="font-mono break-all text-emerald-300">Payout TXID: {w.txHash}</span>
                             <a
-                              href={w.explorerUrl || tronScanTxUrl(w.txHash)}
+                              href={w.explorerUrl || explorerTxUrl(w.txHash, w.network || 'BEP20')}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-brand-400 hover:text-brand-300 underline"
                             >
-                              TronScan <ExternalLink className="w-3 h-3" />
+                              {w.network === 'TRC20' ? 'TronScan' : 'BscScan'} <ExternalLink className="w-3 h-3" />
                             </a>
                           </div>
                         )}

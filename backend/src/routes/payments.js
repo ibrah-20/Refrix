@@ -12,7 +12,7 @@ const initiateLimiter = limiter(15 * 60 * 1000, 10, 'Too many payment attempts. 
 const statusLimiter = limiter(15 * 60 * 1000, 300, 'Too many status checks. Slow down.');
 const submitLimiter = limiter(15 * 60 * 1000, 15, 'Too many payment submissions. Try again later.');
 
-// Registration payment flow (TRON TRC20 USDT + evidence upload + manual admin verification)
+// Registration payment flow (BNB Smart Chain BEP20 USDT + evidence upload + RPC/admin verification)
 router.get('/registration-info', protect, paymentController.getRegistrationPaymentInfo);
 router.post('/registration/submit', protect, submitLimiter, uploadEvidenceMiddleware, paymentController.submitRegistrationPayment);
 router.get('/registration/:paymentId/evidence', protect, paymentController.getRegistrationPaymentEvidence);

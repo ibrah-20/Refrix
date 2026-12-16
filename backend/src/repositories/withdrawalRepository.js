@@ -9,7 +9,10 @@ const withdrawalRepository = {
       userId,
       amount,
       phoneNumber = null,
-      rail = 'usdt_trc20',
+      rail = 'usdt_bep20',
+      network = 'BEP20',
+      tokenContract = null,
+      chainId = 56,
       currency = 'USDT',
       payoutAddressSnapshot = null,
       networkFee = null,
@@ -21,8 +24,8 @@ const withdrawalRepository = {
     } = withdrawalData;
 
     const sql = `
-      INSERT INTO withdrawals (user_id, amount, phone_number, status, admin_note, source_referral_amount, source_company_amount, rail, currency, payout_address_snapshot, network_fee, idempotency_key)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      INSERT INTO withdrawals (user_id, amount, phone_number, status, admin_note, source_referral_amount, source_company_amount, rail, network, token_contract, chain_id, currency, payout_address_snapshot, network_fee, idempotency_key)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *
     `;
     const res = await dbClient.query(sql, [
@@ -34,6 +37,9 @@ const withdrawalRepository = {
       sourceReferralAmount,
       sourceCompanyAmount,
       rail,
+      network,
+      tokenContract,
+      chainId,
       currency,
       payoutAddressSnapshot,
       networkFee,
@@ -88,7 +94,7 @@ const withdrawalRepository = {
     return res.rows;
   },
 
-  async updateStatus(id, status, processedById = null, adminNote = null, mpesaReceiptNumber = null, dbClient = db, txHash = null, rejectionReason = null) {
+  async updateStatus(id, status, processedById = null, adminNote = null, mpesaReceiptNumber = null, dbClient = db, txHash = null, rejectionReason = null, onchainVerificationData = null) {
     const sql = `
       UPDATE withdrawals
       SET status = $2,
@@ -97,6 +103,7 @@ const withdrawalRepository = {
           mpesa_receipt_number = COALESCE($5, mpesa_receipt_number),
           tx_hash = COALESCE($6, tx_hash),
           rejection_reason = COALESCE($7, rejection_reason),
+          onchain_verification_data = COALESCE($8, onchain_verification_data),
           approved_at = CASE WHEN $2 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
           processing_at = CASE WHEN $2 = 'processing' THEN COALESCE(processing_at, NOW()) ELSE processing_at END,
           paid_at = CASE WHEN $2 IN ('paid', 'processed') THEN COALESCE(paid_at, NOW()) ELSE paid_at END,
@@ -106,7 +113,16 @@ const withdrawalRepository = {
       WHERE id = $1
       RETURNING *
     `;
-    const res = await dbClient.query(sql, [id, status, processedById, adminNote, mpesaReceiptNumber, txHash, rejectionReason]);
+    const res = await dbClient.query(sql, [
+      id,
+      status,
+      processedById,
+      adminNote,
+      mpesaReceiptNumber,
+      txHash,
+      rejectionReason,
+      onchainVerificationData ? JSON.stringify(onchainVerificationData) : null,
+    ]);
     return res.rows[0] || null;
   },
 

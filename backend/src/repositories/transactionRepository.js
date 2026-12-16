@@ -23,9 +23,14 @@ const transactionRepository = {
       isSuspicious = false,
       suspiciousReason = null,
       rawCallbackData = null,
-      rail = 'usdt_trc20',
+      rail = 'usdt_bep20',
+      network = null,
+      tokenContract = null,
+      chainId = null,
       txHash = null,
     } = txData;
+
+    const effectiveNetwork = network || (rail === 'usdt_trc20' ? 'TRC20' : rail === 'usdt_bep20' ? 'BEP20' : null);
 
     const sql = `
       INSERT INTO transactions (
@@ -33,9 +38,9 @@ const transactionRepository = {
         mpesa_checkout_request_id, mpesa_merchant_request_id, mpesa_receipt_number,
         mpesa_transaction_date, mpesa_phone_used, phone_match_verified, phone_mismatch,
         description, ip_address, device_fingerprint, is_suspicious, suspicious_reason,
-        raw_callback_data, rail, tx_hash
+        raw_callback_data, rail, network, token_contract, chain_id, tx_hash
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
       RETURNING *
     `;
 
@@ -58,6 +63,9 @@ const transactionRepository = {
       suspiciousReason,
       rawCallbackData ? JSON.stringify(rawCallbackData) : null,
       rail,
+      effectiveNetwork,
+      tokenContract,
+      chainId,
       txHash ? txHash.toLowerCase().trim() : null,
     ];
 

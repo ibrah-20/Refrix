@@ -77,7 +77,7 @@ export default function DashboardPage() {
             Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'},{' '}
             <span className="text-brand-400">{user?.fullName?.split(' ')[0]}</span>
           </h1>
-          <p className="text-slate-400 text-sm mt-1">Your wallet and referral commissions are accounted in USDT (TRC20)</p>
+          <p className="text-slate-400 text-sm mt-1">Your wallet and referral commissions are accounted in USDT (BNB Smart Chain BEP20)</p>
         </div>
         <span className="badge-green text-xs">Account Active</span>
       </div>
@@ -173,9 +173,9 @@ export default function DashboardPage() {
       {/* Dedicated Withdrawal Wallet Section */}
       <div className="space-y-3">
         <div>
-          <h2 className="text-xl font-bold text-white">Withdrawal Wallet (USDT TRC20)</h2>
+          <h2 className="text-xl font-bold text-white">Withdrawal Wallet (USDT BEP20)</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Save your TRON (TRC20) receiving address, check withdrawal eligibility, and submit requests (min 15.00 USDT).
+            Save your BNB Smart Chain (BEP20) receiving address, check withdrawal eligibility, and submit requests (min 15.00 USDT).
           </p>
         </div>
         <WithdrawalWalletSection compact />

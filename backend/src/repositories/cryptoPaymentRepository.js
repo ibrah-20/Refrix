@@ -3,16 +3,16 @@ const db = require('../db');
 const cryptoPaymentRepository = {
   async createSession(data, dbClient = db) {
     const {
-      userId, transactionId = null, reference, network = 'TRC20', depositAddress,
+      userId, transactionId = null, reference, network = 'BEP20', chainId = 56, depositAddress,
       expectedAmount, status = 'pending', provider = null, expiresAt,
       tokenContract = null, simulated = false, quotedKesPerUsdt = null, rateSource = null, rateQuotedAt = null,
     } = data;
     const res = await dbClient.query(
       `INSERT INTO crypto_payment_sessions
-        (user_id, transaction_id, reference, network, deposit_address, expected_amount, status, provider, expires_at,
+        (user_id, transaction_id, reference, network, chain_id, deposit_address, expected_amount, status, provider, expires_at,
          token_contract, simulated, quoted_kes_per_usdt, rate_source, rate_quoted_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-      [userId, transactionId, reference, network, depositAddress, expectedAmount, status, provider, expiresAt,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [userId, transactionId, reference, network, chainId, depositAddress, expectedAmount, status, provider, expiresAt,
         tokenContract, simulated, quotedKesPerUsdt, rateSource, rateQuotedAt]
     );
     return res.rows[0];
@@ -43,14 +43,16 @@ const cryptoPaymentRepository = {
     const {
       sessionId = null, txHash, fromAddress = null, toAddress = null, tokenContract = null,
       amount, confirmations = 0, blockNumber = null, rawPayload = null, matchedAt = null,
+      network = 'BEP20', chainId = 56, rawAmountWei = null, tokenDecimals = 18,
     } = data;
+    const normalizedHash = String(txHash || '').trim().toLowerCase();
     const res = await dbClient.query(
       `INSERT INTO crypto_transfers
-        (session_id, tx_hash, from_address, to_address, token_contract, amount, confirmations, block_number, raw_payload, matched_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        (session_id, tx_hash, from_address, to_address, token_contract, amount, confirmations, block_number, raw_payload, matched_at, network, chain_id, raw_amount_wei, token_decimals)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (tx_hash) DO NOTHING RETURNING *`,
-      [sessionId, txHash, fromAddress, toAddress, tokenContract, amount, confirmations, blockNumber,
-        rawPayload ? JSON.stringify(rawPayload) : null, matchedAt]
+      [sessionId, normalizedHash, fromAddress, toAddress, tokenContract, amount, confirmations, blockNumber,
+        rawPayload ? JSON.stringify(rawPayload) : null, matchedAt, network, chainId, rawAmountWei, tokenDecimals]
     );
     return res.rows[0] || null;
   },
@@ -84,7 +86,7 @@ const cryptoPaymentRepository = {
   },
 
   async findTransferByTxHash(txHash, dbClient = db) {
-    const res = await dbClient.query('SELECT * FROM crypto_transfers WHERE tx_hash = $1', [txHash]);
+    const res = await dbClient.query('SELECT * FROM crypto_transfers WHERE LOWER(tx_hash) = LOWER($1) LIMIT 1', [String(txHash || '').trim()]);
     return res.rows[0] || null;
   },
 };

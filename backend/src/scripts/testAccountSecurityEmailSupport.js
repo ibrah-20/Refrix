@@ -48,12 +48,14 @@ const adminController = require('../controllers/adminController');
 const notificationController = require('../controllers/notificationController');
 const supportController = require('../controllers/supportController');
 const { getAppUrl } = require('../utils/appUrl');
-const { encodeTronAddress } = require('../utils/tronAddress');
+const { toChecksumAddress } = require('../utils/bscAddress');
 const { parseUsdt, toUsdtString } = require('../utils/money');
-const { DEFAULT_USDT_TRC20_CONTRACT, DEFAULT_PLATFORM_DEPOSIT_ADDRESS } = require('../services/tronVerification');
+const { DEFAULT_BSC_USDT_CONTRACT, DEFAULT_BSC_RECEIVING_ADDRESS } = require('../services/bscVerification');
 
-const DEPOSIT_ADDR = DEFAULT_PLATFORM_DEPOSIT_ADDRESS;
-const PAYOUT_ADDR_1 = encodeTronAddress(Buffer.alloc(20, 7));
+process.env.BSC_AUTO_VERIFY_ENABLED = 'false';
+
+const DEPOSIT_ADDR = DEFAULT_BSC_RECEIVING_ADDRESS;
+const PAYOUT_ADDR_1 = toChecksumAddress('0x' + '77'.repeat(20));
 
 function mockRes() {
   const res = { statusCode: 200, body: null, headers: {} };
@@ -89,10 +91,14 @@ function mockRes() {
       max_reward_level: 2,
       min_qualified_referrals: 3,
       max_withdrawals_per_day: 3,
+      active_network: 'BEP20',
+      bsc_deposit_address: DEPOSIT_ADDR,
+      bsc_usdt_contract: DEFAULT_BSC_USDT_CONTRACT,
+      bsc_confirmation_requirement: 15,
       platform_deposit_address: DEPOSIT_ADDR,
-      usdt_token_contract: DEFAULT_USDT_TRC20_CONTRACT,
+      usdt_token_contract: DEFAULT_BSC_USDT_CONTRACT,
       payment_instructions: null,
-      crypto_confirmation_requirement: 19,
+      crypto_confirmation_requirement: 15,
       fx_cache_ttl_seconds: 300,
       fx_max_stale_seconds: 86400,
     },
@@ -432,7 +438,7 @@ function mockRes() {
       transaction_id: d.transactionId,
       amount: d.amount,
       currency: 'USDT',
-      network: 'TRC20',
+      network: d.network || 'BEP20',
       deposit_address: d.depositAddress,
       token_contract: d.tokenContract,
       tx_hash: d.txHash.toLowerCase(),
@@ -471,7 +477,8 @@ function mockRes() {
       id,
       user_id: d.userId,
       amount: d.amount,
-      rail: 'usdt_trc20',
+      rail: d.rail || 'usdt_bep20',
+      network: d.network || 'BEP20',
       currency: 'USDT',
       payout_address_snapshot: d.payoutAddressSnapshot,
       network_fee: d.networkFee,
@@ -638,7 +645,7 @@ function mockRes() {
   assert.strictEqual(goodLogin.statusCode, 200);
 
   // ---- 3. Payment Proof, Rejection, Resubmission, Approval & Failure Isolation
-  const txHash1 = 'a'.repeat(64);
+  const txHash1 = '0x' + 'a'.repeat(64);
   const sub1 = mockRes();
   await paymentController.submitRegistrationPayment(
     {
@@ -663,7 +670,7 @@ function mockRes() {
   assert(rejEmail && rejEmail.text.includes('TXID screenshot blurry'), 'Rejection email must include reason');
 
   // Resubmission
-  const txHash2 = 'b'.repeat(64);
+  const txHash2 = '0x' + 'b'.repeat(64);
   const sub2 = mockRes();
   await paymentController.submitRegistrationPayment(
     {
@@ -785,7 +792,7 @@ function mockRes() {
   assert.strictEqual(wdProc.statusCode, 200);
   assert(sentEmails.some((e) => e.subject.includes('Withdrawal Processing')));
 
-  const payoutTxid = 'c'.repeat(64);
+  const payoutTxid = '0x' + 'c'.repeat(64);
   const wdPaid = mockRes();
   await adminController.markWithdrawalPaid(
     { user: state.users[adminUuid], params: { withdrawalId: wdId }, body: { paymentConfirmed: true, txHash: payoutTxid }, ip: '127.0.0.1' },
@@ -873,7 +880,7 @@ function mockRes() {
   // Admin updates support ticket status
   const admSupUpdate = mockRes();
   await adminController.updateSupportTicket(
-    { user: state.users[adminUuid], params: { ticketId: ticket.id }, body: { status: 'resolved', adminNotes: 'Verified on TronScan' }, ip: '127.0.0.1' },
+    { user: state.users[adminUuid], params: { ticketId: ticket.id }, body: { status: 'resolved', adminNotes: 'Verified on BscScan' }, ip: '127.0.0.1' },
     admSupUpdate
   );
   assert.strictEqual(admSupUpdate.statusCode, 200);

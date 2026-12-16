@@ -176,7 +176,7 @@ const userRepository = {
     return res.rows[0] || null;
   },
 
-  async setPayoutAddress(id, address, network = 'TRC20', verifiedAt = null, dbClient = db) {
+  async setPayoutAddress(id, address, network = 'BEP20', verifiedAt = null, dbClient = db) {
     const res = await dbClient.query(
       `UPDATE users
        SET payout_address = $2, payout_address_network = $3,

@@ -22,6 +22,7 @@ router.patch('/payments/:paymentId/request-resubmission', adminController.reques
 router.get('/withdrawals', adminController.getWithdrawals);
 router.patch('/withdrawals/:withdrawalId/approve', adminController.approveWithdrawal);
 router.patch('/withdrawals/:withdrawalId/processing', adminController.markWithdrawalProcessing);
+router.post('/withdrawals/:withdrawalId/verify-payout', adminController.verifyWithdrawalPayoutOnChain);
 router.patch('/withdrawals/:withdrawalId/pay', adminController.markWithdrawalPaid);
 router.patch('/withdrawals/:withdrawalId/reject', adminController.rejectWithdrawal);
 

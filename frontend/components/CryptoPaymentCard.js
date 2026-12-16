@@ -52,7 +52,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
         <div className="flex-1">
           <p className="text-yellow-300 font-semibold">Account Not Activated</p>
           <p className="text-yellow-400/70 text-sm">
-            Pay the one-time registration fee in USDT (TRON TRC20) to activate your account and start earning.
+            Pay the one-time registration fee in USDT (BNB Smart Chain BEP20) to activate your account and start earning.
           </p>
           <div className="mt-2"><Money amount={fee} size="lg" /></div>
         </div>
@@ -83,7 +83,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
             <Money amount={session.amount} size="xl" />
           </div>
           <div className="text-xs text-slate-400">
-            Network: <span className="text-white font-semibold">TRON (TRC20)</span> · Token: <span className="text-white font-semibold">USDT</span>
+            Network: <span className="text-white font-semibold">BNB Smart Chain (BEP20)</span> · Token: <span className="text-white font-semibold">USDT</span>
           </div>
           <div>
             <p className="text-xs text-slate-400 mb-1">Deposit address</p>
@@ -110,7 +110,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
         </div>
       </div>
       <p className="text-xs text-slate-500">
-        Send only USDT on the TRON (TRC20) network, exactly the amount shown. Other tokens or networks cannot be recovered. Reference: <span className="font-mono">{session.reference}</span>
+        Send only USDT on the BNB Smart Chain (BEP20) network, exactly the amount shown. Other tokens or networks cannot be recovered. Reference: <span className="font-mono">{session.reference}</span>
       </p>
       <FxNote fx={session.fx} />
       {failed && <button onClick={() => setSession(null)} className="btn-primary text-sm py-2 px-4">Start over</button>}

@@ -9,9 +9,14 @@ const {
 const { SettingNotConfiguredError } = require('../services/pricing');
 const { getUsdtCompanyAccounting } = require('../services/accounting');
 const { getKesRate, describe } = require('../services/exchangeRate');
-const { getTronExplorerUrl } = require('../services/tronVerification');
+const {
+  BSC_CHAIN_ID,
+  BSC_NETWORK,
+  DEFAULT_BSC_USDT_CONTRACT,
+  getExplorerUrl,
+} = require('../services/bscVerification');
 const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
-const { validateTronAddress } = require('../utils/tronAddress');
+const { validateBscAddress } = require('../utils/bscAddress');
 const emailService = require('../services/emailService');
 const logger = require('../utils/logger');
 
@@ -30,8 +35,8 @@ function resolveMinWithdrawalMicro(settings) {
 }
 
 /**
- * USDT (TRC20) withdrawal request. Recorded as PENDING only; admin reviews, marks processing,
- * sends on-chain USDT, and records TXID to mark Paid.
+ * USDT (BEP20 — BNB Smart Chain) withdrawal request. Recorded as PENDING only;
+ * admin reviews, marks processing, sends on-chain BEP20 USDT, and verifies TXID to mark Paid.
  * All amounts are BigInt micro-USDT; balances are reserved atomically under a row lock.
  */
 exports.requestWithdrawal = async (req, res) => {
@@ -120,8 +125,15 @@ exports.requestWithdrawal = async (req, res) => {
       }
 
       const address = locked.payout_address;
-      if (!address) throw fail('PAYOUT_ADDRESS_REQUIRED', 'Set your TRON (TRC20) payout address first.');
-      if (!validateTronAddress(address).valid) throw fail('PAYOUT_ADDRESS_INVALID', 'Your payout address is invalid. Update it first.');
+      if (!address) throw fail('PAYOUT_ADDRESS_REQUIRED', 'Set your BNB Smart Chain (BEP20) payout address first.');
+      const addrCheck = validateBscAddress(address);
+      if (!addrCheck.valid) {
+        throw fail(
+          'PAYOUT_ADDRESS_UPDATE_REQUIRED',
+          'Your saved payout address is not a valid BNB Smart Chain (BEP20) address. Please update your withdrawal wallet address.'
+        );
+      }
+      const checksumAddress = addrCheck.normalized;
 
       const balance = parseUsdt(String(locked.wallet_balance));
 
@@ -174,13 +186,21 @@ exports.requestWithdrawal = async (req, res) => {
         updated = await userRepository.updateWalletBalance(userId, toUsdtString(-fromReferral), 0, 0, client);
       }
 
+      const tokenContract =
+        (settings.bsc_usdt_contract && validateBscAddress(settings.bsc_usdt_contract).valid && settings.bsc_usdt_contract) ||
+        process.env.BSC_USDT_CONTRACT_ADDRESS ||
+        DEFAULT_BSC_USDT_CONTRACT;
+
       const w = await withdrawalRepository.create(
         {
           userId,
           amount: toUsdtString(reqMicro),
-          rail: 'usdt_trc20',
+          rail: 'usdt_bep20',
+          network: BSC_NETWORK,
+          tokenContract,
+          chainId: BSC_CHAIN_ID,
           currency: 'USDT',
-          payoutAddressSnapshot: address,
+          payoutAddressSnapshot: checksumAddress,
           status: 'pending',
           sourceReferralAmount: toUsdtString(fromReferral),
           sourceCompanyAmount: toUsdtString(fromCompany),
@@ -197,7 +217,7 @@ exports.requestWithdrawal = async (req, res) => {
           amount: toUsdtString(-fromReferral),
           description: isAdmin
             ? `Admin business withdrawal (Referral: ${formatUsdt(fromReferral)} USDT, Company: ${formatUsdt(fromCompany)} USDT)`
-            : 'USDT (TRC20) withdrawal request created',
+            : 'USDT (BEP20) withdrawal request created',
           reference: `wd_${w.id}`,
           status: 'pending',
           balanceAfter: updated.wallet_balance,
@@ -212,8 +232,8 @@ exports.requestWithdrawal = async (req, res) => {
           userId,
           type: 'withdrawal_requested',
           title: 'Withdrawal Requested',
-          message: `Your withdrawal request of ${formatUsdt(reqMicro)} USDT (TRC20) has been received and is pending review.`,
-          metadata: { withdrawalId: w.id, amount: toUsdtString(reqMicro), payoutAddress: address },
+          message: `Your withdrawal request of ${formatUsdt(reqMicro)} USDT (BEP20) has been received and is pending review.`,
+          metadata: { withdrawalId: w.id, amount: toUsdtString(reqMicro), payoutAddress: checksumAddress, network: BSC_NETWORK },
         },
         client
       );
@@ -260,13 +280,16 @@ exports.requestWithdrawal = async (req, res) => {
 function withdrawalView(w, fx) {
   const fee = w.network_fee !== null && w.network_fee !== undefined ? parseUsdt(String(w.network_fee)) : null;
   const gross = parseUsdt(String(w.amount));
+  const resolvedNetwork = w.network || (w.rail === 'usdt_trc20' ? 'TRC20' : w.rail === 'usdt_bep20' ? 'BEP20' : null);
   return {
     id: w.id,
     _id: w.id,
     user: w.user_id,
     currency: w.currency,
     rail: w.rail,
-    network: w.rail === 'usdt_trc20' ? 'TRC20' : null,
+    network: resolvedNetwork,
+    chainId: w.chain_id || (resolvedNetwork === 'BEP20' ? BSC_CHAIN_ID : null),
+    tokenContract: w.token_contract || null,
     amount: describe(String(w.amount), w.currency === 'USDT' ? fx : null),
     fee: fee !== null ? describe(toUsdtString(fee), fx) : null,
     netAmount: describe(toUsdtString(fee !== null ? gross - fee : gross), fx),
@@ -274,7 +297,8 @@ function withdrawalView(w, fx) {
     phoneNumber: w.phone_number || null,
     status: w.status,
     txHash: w.tx_hash || null,
-    explorerUrl: w.tx_hash ? getTronExplorerUrl(w.tx_hash) : null,
+    explorerUrl: w.tx_hash ? getExplorerUrl(w.tx_hash, resolvedNetwork) : null,
+    onchainVerificationData: w.onchain_verification_data || null,
     adminNote: w.admin_note || null,
     rejectionReason: w.rejection_reason || null,
     approvedAt: w.approved_at || null,

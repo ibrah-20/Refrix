@@ -46,7 +46,7 @@ export default function HomePage() {
         <div className="animate-in relative z-10">
           <span className="inline-flex items-center gap-2 bg-brand-500/10 border border-brand-500/20 text-brand-400 text-sm px-4 py-1.5 rounded-full mb-6">
             <span className="w-1.5 h-1.5 bg-brand-400 rounded-full animate-pulse-slow" />
-            USDT (TRON TRC20) Payouts
+            USDT (BNB Smart Chain BEP20) Payouts
           </span>
 
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white leading-tight mb-6">
@@ -57,7 +57,7 @@ export default function HomePage() {
           <p className="text-slate-400 text-lg sm:text-xl max-w-2xl mx-auto mb-10 leading-relaxed">
             Join Refrix, pay a one-time <strong className="text-white">{regFee.usdt} USDT</strong> registration fee, share your link,
             and earn <strong className="text-white">{l1.usdt} USDT</strong> for every direct referral plus{' '}
-            <strong className="text-white">{l2.usdt} USDT</strong> on Level 2 — paid in USDT (TRC20).
+            <strong className="text-white">{l2.usdt} USDT</strong> on Level 2 — paid in USDT (BEP20).
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -96,7 +96,7 @@ export default function HomePage() {
         <div className="grid md:grid-cols-4 gap-6">
           {[
             { step: '01', icon: Users, title: 'Register', desc: 'Sign up with your phone number and email address.' },
-            { step: '02', icon: Wallet, title: `Pay ${regFee.usdt} USDT`, desc: 'Send USDT (TRON TRC20) to the official platform address and submit your TXID + screenshot for verification.' },
+            { step: '02', icon: Wallet, title: `Pay ${regFee.usdt} USDT`, desc: 'Send USDT (BNB Smart Chain BEP20) to the official platform address and submit your TXID + screenshot for verification.' },
             { step: '03', icon: Zap, title: 'Share Your Link', desc: 'Copy your unique referral link and share it with friends.' },
             { step: '04', icon: CheckCircle, title: 'Earn Commissions', desc: `Get ${l1.usdt} USDT for Level 1 and ${l2.usdt} USDT for Level 2 referrals.` },
           ].map((item) => (
@@ -138,7 +138,7 @@ export default function HomePage() {
               {[
                 'Minimum $15.00 USDT withdrawal',
                 'Minimum 3 qualified referrals',
-                'Withdrawals paid in USDT (TRC20) to your own TRON address',
+                'Withdrawals paid in USDT (BEP20) to your own BNB Smart Chain address',
                 'Verified active account required',
               ].map((req) => (
                 <div key={req} className="flex items-center gap-3 text-slate-400 text-sm">
@@ -198,7 +198,7 @@ export default function HomePage() {
         </div>
         <p className="text-slate-500 text-sm">© {new Date().getFullYear()} Refrix. All rights reserved.</p>
         <div className="flex flex-wrap items-center justify-center gap-4 text-sm text-slate-500">
-          <span>Payments in USDT on TRON (TRC20)</span>
+          <span>Payments in USDT on BNB Smart Chain (BEP20)</span>
           <Link href="/support" className="text-slate-300 hover:text-white underline">
             Support Center
           </Link>

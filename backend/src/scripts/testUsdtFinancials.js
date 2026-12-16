@@ -7,11 +7,15 @@ const { parseUsdt, toUsdtString, formatUsdt, usdtToKesApprox } = require('../uti
 const { validateRate, extractPath } = require('../services/exchangeRate');
 const { evaluateTransfer } = require('../services/paymentSettlement');
 
-const CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'; // public USDT-TRC20 contract (test fixture only)
-const DEPOSIT = require('../utils/tronAddress').encodeTronAddress(Buffer.alloc(20, 7)); // synthetic test fixture
+const { toChecksumAddress } = require('../utils/bscAddress');
+const { BSC_CHAIN_ID, BSC_NETWORK, DEFAULT_BSC_USDT_CONTRACT } = require('../services/bscVerification');
+
+const CONTRACT = DEFAULT_BSC_USDT_CONTRACT; // Official Binance-Peg BSC-USD (USDT) BEP20 contract
+const DEPOSIT = toChecksumAddress('0x' + '77'.repeat(20)); // synthetic test fixture
+const WRONG_TOKEN = toChecksumAddress('0x' + '88'.repeat(20));
 const session = { deposit_address: DEPOSIT, expected_amount: '4.000000', expires_at: new Date(Date.now() + 600000) };
-const base = { txHash: 'h', network: 'TRC20', tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 19 };
-const cfg = { contract: CONTRACT, confirmationsRequired: 19, simulated: false };
+const base = { txHash: '0x' + 'a'.repeat(64), network: BSC_NETWORK, chainId: BSC_CHAIN_ID, tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 15 };
+const cfg = { contract: CONTRACT, confirmationsRequired: 15, simulated: false };
 
 // --- money: exact decimal math ---
 assert.strictEqual(toUsdtString(parseUsdt('4')), '4.000000');
@@ -47,11 +51,12 @@ assert.strictEqual(evaluateTransfer(session, base, cfg).status, 'completed');
 assert.strictEqual(evaluateTransfer(session, { ...base, confirmations: 3 }, cfg).status, 'confirming');
 assert.strictEqual(evaluateTransfer(session, { ...base, amount: '3.999999' }, cfg).status, 'underpaid');
 assert.strictEqual(evaluateTransfer(session, { ...base, amount: '4.000001' }, cfg).status, 'overpaid');
-assert.strictEqual(evaluateTransfer(session, { ...base, tokenContract: DEPOSIT }, cfg).status, 'suspicious'); // wrong token
+assert.strictEqual(evaluateTransfer(session, { ...base, tokenContract: WRONG_TOKEN }, cfg).status, 'suspicious'); // wrong token
 assert.strictEqual(evaluateTransfer(session, { ...base, network: 'ERC20' }, cfg).status, 'suspicious');
+assert.strictEqual(evaluateTransfer(session, { ...base, chainId: 1 }, cfg).status, 'suspicious'); // wrong chainId
 assert.strictEqual(evaluateTransfer(session, { ...base, toAddress: CONTRACT }, cfg).status, 'suspicious');
 assert.strictEqual(evaluateTransfer({ ...session, expires_at: new Date(Date.now() - 1000) }, base, cfg).status, 'expired');
 assert.strictEqual(evaluateTransfer(session, base, { ...cfg, contract: null }).status, 'failed'); // unconfigured contract fails safe
-assert.strictEqual(evaluateTransfer(session, { amount: '4.000000', confirmations: 19 }, { ...cfg, simulated: true }).status, 'completed');
+assert.strictEqual(evaluateTransfer(session, { amount: '4.000000', confirmations: 15 }, { ...cfg, simulated: true }).status, 'completed');
 
 console.log('All USDT financial checks passed');

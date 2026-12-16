@@ -29,10 +29,24 @@ services:
         value: manual
       - key: WITHDRAWALS_ENABLED
         value: "true"
-      - key: TRON_VERIFICATION_ENABLED
+      - key: BSC_USDT_RECEIVING_ADDRESS
+        value: 0xc118DF41d3091CE5080D9824A00CE93F10d7f9D9
+      - key: BSC_USDT_CONTRACT_ADDRESS
+        value: 0x55d398326f99059fF775485246999027B3197955
+      - key: BSC_RPC_URL
+        value: https://bsc-dataseed.bnbchain.org
+      - key: BSC_EXPLORER_BASE_URL
+        value: https://bscscan.com/tx
+      - key: BSC_CONFIRMATION_REQUIREMENT
+        value: "15"
+      - key: BSC_WITHDRAWAL_CONFIRMATION_REQUIREMENT
+        value: "1"
+      - key: BSC_AUTO_VERIFY_ENABLED
+        value: "true"
+      - key: BSC_AUTO_ACTIVATE_ON_VERIFIED
         value: "false"
-      - key: TRONGRID_API_URL
-        value: https://api.trongrid.io
+      - key: BSC_VERIFY_WITHDRAWALS
+        value: "true"
       - key: SUPABASE_EVIDENCE_BUCKET
         value: payment-evidence
       - key: SUPABASE_URL
@@ -43,16 +57,6 @@ services:
         sync: false
       - key: FX_RATE_JSON_PATH
         value: rates.KES
-      - key: TRON_PROVIDER
-        sync: false
-      - key: TRON_PROVIDER_API_KEY
-        sync: false
-      - key: CRYPTO_DEPOSIT_ADDRESS
-        value: TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26
-      - key: CRYPTO_WEBHOOK_SECRET
-        sync: false
-      - key: USDT_TRON_CONTRACT_ADDRESS
-        value: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

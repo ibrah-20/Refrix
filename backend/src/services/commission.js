@@ -11,6 +11,7 @@ const logger = require('../utils/logger');
 const { systemSettingsRepository } = require('../repositories');
 const { requireUsdtSetting } = require('./pricing');
 const { formatUsdt } = require('../utils/money');
+const { BSC_CHAIN_ID, DEFAULT_BSC_USDT_CONTRACT } = require('./bscVerification');
 
 /**
  * Process commissions up to 2 levels for a newly qualified user.
@@ -42,14 +43,14 @@ const processCommissions = async (qualifiedUserId, dbClient = db) => {
     }
 
     if (maxLevel >= 1) {
-      await _payCommission(level1Referrer, qualifiedUserId, 1, level1Reward, dbClient);
+      await _payCommission(level1Referrer, qualifiedUserId, 1, level1Reward, settings, dbClient);
     }
 
     // Level 2: Referrer's referrer (there is no level 3)
     if (maxLevel >= 2 && level1Referrer.referred_by_id) {
       const level2Referrer = await userRepository.findById(level1Referrer.referred_by_id, dbClient);
       if (level2Referrer && level2Referrer.id.toString() !== qualifiedUserId.toString()) {
-        await _payCommission(level2Referrer, qualifiedUserId, 2, level2Reward, dbClient);
+        await _payCommission(level2Referrer, qualifiedUserId, 2, level2Reward, settings, dbClient);
       }
     }
   } catch (error) {
@@ -58,7 +59,7 @@ const processCommissions = async (qualifiedUserId, dbClient = db) => {
   }
 };
 
-const _payCommission = async (referrer, refereeId, level, amount, dbClient = db) => {
+const _payCommission = async (referrer, refereeId, level, amount, settings, dbClient = db) => {
   const referrerId = referrer.id;
 
   // Find or create referral record
@@ -95,7 +96,10 @@ const _payCommission = async (referrer, refereeId, level, amount, dbClient = db)
       status: 'completed',
       description: `Level ${level} referral commission from user ${refereeId}`,
       phoneMatchVerified: true,
-      rail: 'usdt_trc20',
+      rail: 'usdt_bep20',
+      network: 'BEP20',
+      tokenContract: (settings && settings.bsc_usdt_contract) || DEFAULT_BSC_USDT_CONTRACT,
+      chainId: BSC_CHAIN_ID,
     },
     dbClient
   );

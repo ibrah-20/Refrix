@@ -2,7 +2,13 @@ const db = require('../db');
 const { systemSettingsRepository } = require('../repositories');
 const { getKesRate, describe } = require('../services/exchangeRate');
 const { parseUsdt, toUsdtString } = require('../utils/money');
-const { DEFAULT_USDT_TRC20_CONTRACT } = require('../services/tronVerification');
+const {
+  BSC_CHAIN_ID,
+  BSC_NETWORK,
+  BSC_USDT_DECIMALS,
+  DEFAULT_BSC_USDT_CONTRACT,
+} = require('../services/bscVerification');
+const { validateBscAddress } = require('../utils/bscAddress');
 const logger = require('../utils/logger');
 
 const MIN_WITHDRAWAL_FLOOR_MICRO = parseUsdt('15.000000');
@@ -38,10 +44,17 @@ exports.getPublicConfig = async (req, res) => {
     res.json({
       success: true,
       accountingCurrency: 'USDT',
-      network: 'TRC20',
+      network: BSC_NETWORK,
+      networkName: 'BNB Smart Chain (BEP20)',
+      chainId: BSC_CHAIN_ID,
+      tokenDecimals: BSC_USDT_DECIMALS,
       paymentsMode: process.env.PAYMENTS_MODE || 'manual',
       withdrawalsEnabled: isWithdrawalsEnabled(),
-      usdtTokenContract: s.usdt_token_contract || process.env.USDT_TRON_CONTRACT_ADDRESS || DEFAULT_USDT_TRC20_CONTRACT,
+      usdtTokenContract:
+        s.bsc_usdt_contract ||
+        process.env.BSC_USDT_CONTRACT_ADDRESS ||
+        (s.usdt_token_contract && validateBscAddress(s.usdt_token_contract).valid ? s.usdt_token_contract : null) ||
+        DEFAULT_BSC_USDT_CONTRACT,
       registrationFee: describe(s.usdt_entry_amount, fx),
       level1Reward: describe(s.usdt_level1_reward, fx),
       level2Reward: describe(s.usdt_level2_reward, fx),
@@ -112,7 +125,12 @@ exports.getSummary = async (req, res) => {
         if (balanceMicro < minBalMicro) reasons.push(`A minimum wallet balance of ${Number(settings.usdt_min_withdrawal_balance).toFixed(2)} USDT is required.`);
       }
     }
-    if (!u.payoutAddress) reasons.push('Save your TRON (TRC20) USDT payout address first.');
+    const payoutCheck = u.payoutAddress ? validateBscAddress(u.payoutAddress) : { valid: false };
+    if (!u.payoutAddress) {
+      reasons.push('Save your BNB Smart Chain (BEP20) USDT payout address first.');
+    } else if (!payoutCheck.valid) {
+      reasons.push('Update your payout address to a valid BNB Smart Chain (BEP20) 0x wallet address.');
+    }
     if (activeWdCount > 0) reasons.push('You already have an active withdrawal request in progress.');
 
     res.json({

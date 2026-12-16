@@ -26,10 +26,10 @@ export default function WithdrawPage() {
       <div>
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           {isAdmin && <Shield className="w-6 h-6 text-brand-400" />}
-          {isAdmin ? 'Admin Business Withdrawal' : 'Withdraw Funds (USDT TRC20)'}
+          {isAdmin ? 'Admin Business Withdrawal' : 'Withdraw Funds (USDT BEP20)'}
         </h1>
         <p className="text-slate-400 text-sm mt-1">
-          Minimum withdrawal is 15.00 USDT on the TRON (TRC20) network.
+          Minimum withdrawal is 15.00 USDT on BNB Smart Chain (BEP20).
         </p>
       </div>
 

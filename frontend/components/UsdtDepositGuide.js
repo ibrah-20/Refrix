@@ -24,14 +24,14 @@ export default function UsdtDepositGuide({ fee }) {
     {
       num: '1',
       icon: Wallet,
-      title: 'Step 1: Open Your Crypto Wallet',
-      body: 'Open a wallet or exchange that supports USDT withdrawals through the TRON network, such as Binance, Phemex or another supported wallet.',
+      title: 'Step 1: Open Your Crypto Wallet or Exchange',
+      body: 'Open Binance, Trust Wallet, MetaMask, or another wallet/exchange that supports USDT withdrawals on the BNB Smart Chain (BEP20) network.',
     },
     {
       num: '2',
       icon: Coins,
       title: 'Step 2: Make Sure You Have USDT',
-      body: 'Ensure that you have enough USDT to cover the Refrix registration fee and any applicable network withdrawal fees.',
+      body: 'Ensure you have enough USDT to cover the Refrix registration fee plus any withdrawal fee shown by your exchange or wallet.',
     },
     {
       num: '3',
@@ -42,15 +42,15 @@ export default function UsdtDepositGuide({ fee }) {
     {
       num: '4',
       icon: Network,
-      title: 'Step 4: Select the TRON Network',
-      body: 'Choose TRON (TRC20) as the withdrawal network. Important: Do not select ERC20, BEP20 or another network. The payment must use TRC20.',
+      title: 'Step 4: Select BNB Smart Chain (BEP20)',
+      body: 'In Binance (or your wallet), select "BNB Smart Chain (BEP20)" as the withdrawal network. Important: Do NOT select TRON (TRC20), Ethereum (ERC20), or another network — sending on the wrong network can result in permanent loss of funds.',
       highlight: true,
     },
     {
       num: '5',
       icon: Copy,
-      title: 'Step 5: Enter the Refrix Deposit Address',
-      body: 'Copy the official Refrix deposit address displayed on the registration payment page and paste it into the recipient address field. Always double-check the address before proceeding.',
+      title: 'Step 5: Enter & Verify the Refrix Address',
+      body: 'Copy the official Refrix 0x... BNB Smart Chain receiving address displayed on the registration payment page and paste it into the recipient address field. Double-check the first and last characters before continuing.',
     },
     {
       num: '6',
@@ -62,13 +62,13 @@ export default function UsdtDepositGuide({ fee }) {
       num: '7',
       icon: CheckCircle2,
       title: 'Step 7: Confirm and Send',
-      body: 'Review the recipient address, USDT amount and TRON network. Confirm the transaction in your wallet or exchange.',
+      body: 'Review the 0x recipient address, USDT amount, and BNB Smart Chain (BEP20) network. Confirm the withdrawal in Binance or your wallet.',
     },
     {
       num: '8',
       icon: Hash,
-      title: 'Step 8: Copy Your Transaction ID (TXID)',
-      body: 'After sending, open the transaction details and copy the blockchain transaction ID (TXID).',
+      title: 'Step 8: Copy Your Transaction Hash (TXID)',
+      body: 'Once sent, open your withdrawal details or BscScan and copy the 66-character 0x... transaction hash (TXID).',
     },
     {
       num: '9',
@@ -84,16 +84,16 @@ export default function UsdtDepositGuide({ fee }) {
       num: '10',
       icon: ShieldCheck,
       title: 'Step 10: Wait for Verification',
-      body: 'Your registration payment will remain pending until an administrator verifies the actual transaction on the TRON blockchain. Once approved, your account will be activated, your referral code generated and your member dashboard unlocked.',
+      body: 'Your registration payment stays pending until the BNB Smart Chain transaction is verified on-chain (confirming USDT BEP20 token contract, official recipient, exact amount, and confirmations). Once verified, your account activates and your referral code unlocks.',
     },
   ];
 
   const warnings = [
-    'Only send USDT through TRON (TRC20).',
-    'Never send funds to an address obtained outside the official Refrix payment page.',
+    'Only send USDT (Binance-Peg BSC-USD) through BNB Smart Chain (BEP20).',
+    'Never send funds via TRON (TRC20), Ethereum (ERC20), or to an address obtained outside the official Refrix payment page.',
     'Never share your wallet password, private key or recovery phrase.',
-    'A screenshot or submitted TXID does not automatically confirm payment.',
-    'Blockchain transfers are generally irreversible. Double-check all details before sending.',
+    'A screenshot alone does not confirm payment — the blockchain transaction must be verified on BNB Smart Chain.',
+    'Blockchain transfers are irreversible. Double-check the address, amount, and network before sending.',
   ];
 
   return (
@@ -103,9 +103,9 @@ export default function UsdtDepositGuide({ fee }) {
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-400 bg-brand-500/10 border border-brand-500/20 px-2.5 py-1 rounded-full mb-2">
             Step-by-Step Guide
           </span>
-          <h2 className="text-xl font-bold text-white">How to Pay Using USDT (TRC20)</h2>
+          <h2 className="text-xl font-bold text-white">How to Pay Using USDT (BEP20 — BNB Smart Chain)</h2>
           <p className="text-xs text-slate-400 mt-1">
-            Follow these 10 steps carefully to send your registration payment safely on the TRON (TRC20) network.
+            Follow these 10 steps carefully to withdraw USDT from Binance or your wallet on BNB Smart Chain (BEP20).
           </p>
         </div>
 

@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminAPI } from '../../lib/api';
-import { tronScanTxUrl } from '../../lib/tron';
+import { explorerTxUrl, BSC_USDT_CONTRACT } from '../../lib/bsc';
 import Money from '../Money';
 import clsx from 'clsx';
 
@@ -34,8 +34,8 @@ const STATUS_BADGE = {
 };
 
 const CHECKLIST_ITEMS = [
-  { key: 'contractVerified', label: 'Correct USDT token contract (TRC20)' },
-  { key: 'networkVerified', label: 'Correct TRON (TRC20) network' },
+  { key: 'contractVerified', label: `Correct USDT token contract (${BSC_USDT_CONTRACT.slice(0, 8)}...${BSC_USDT_CONTRACT.slice(-6)})` },
+  { key: 'networkVerified', label: 'Correct BNB Smart Chain (BEP20) network (Chain ID 56)' },
   { key: 'amountVerified', label: 'Exact registration payment amount received' },
   { key: 'recipientVerified', label: 'Sent to official platform deposit wallet address' },
   { key: 'statusAndConfirmationsVerified', label: 'Successful on-chain status & confirmations' },
@@ -148,11 +148,13 @@ export default function PaymentVerificationTab({ onUpdated }) {
       }
       toast.success(
         data.report?.automatedAvailable
-          ? 'TRON API check complete.'
-          : 'Manual verification required — inspect transaction on TronScan.'
+          ? data.report?.verifiedAll
+            ? 'BNB Smart Chain verification passed — all checks matched.'
+            : `BSC check completed: ${data.report?.failureCode || 'verification mismatch'}.`
+          : 'Manual verification required — inspect transaction on BscScan.'
       );
     } catch {
-      toast.error('Failed to query TRON verification service.');
+      toast.error('Failed to query BNB Smart Chain verification service.');
     } finally {
       setCheckingChain(false);
     }
@@ -292,11 +294,11 @@ export default function PaymentVerificationTab({ onUpdated }) {
                             <Copy className="w-3.5 h-3.5" />
                           </button>
                           <a
-                            href={p.explorerUrl || tronScanTxUrl(p.txHash)}
+                            href={p.explorerUrl || explorerTxUrl(p.txHash, p.network || 'BEP20')}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-brand-400 hover:text-brand-300"
-                            aria-label="Open on TronScan"
+                            aria-label={p.network === 'TRC20' ? 'Open on TronScan' : 'Open on BscScan'}
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
@@ -345,7 +347,7 @@ export default function PaymentVerificationTab({ onUpdated }) {
             <div className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-xl text-xs text-yellow-200 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5" />
               <span>
-                <strong>Security requirement:</strong> A screenshot alone is never sufficient. Verify the TXID on the TRON blockchain explorer or TRON API and confirm every check below before approving.
+                <strong>Security requirement:</strong> A screenshot alone is never sufficient. Verify the TXID via BNB Smart Chain (BEP20) RPC or BscScan and confirm every check below before approving.
               </span>
             </div>
 
@@ -355,7 +357,7 @@ export default function PaymentVerificationTab({ onUpdated }) {
                 <div className="p-3 bg-dark-800 rounded-xl border border-slate-700 space-y-2 text-xs">
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-400">Expected Amount</span>
-                    <span className="text-white font-semibold">{selected.rawAmount} USDT (TRC20)</span>
+                    <span className="text-white font-semibold">{selected.rawAmount} USDT ({selected.network || 'BEP20'})</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block">Expected Deposit Address</span>
@@ -378,12 +380,12 @@ export default function PaymentVerificationTab({ onUpdated }) {
 
                 <div className="flex flex-wrap gap-2">
                   <a
-                    href={selected.explorerUrl || tronScanTxUrl(selected.txHash)}
+                    href={selected.explorerUrl || explorerTxUrl(selected.txHash, selected.network || 'BEP20')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-secondary text-xs py-2 px-3"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" /> Open in TronScan
+                    <ExternalLink className="w-3.5 h-3.5" /> Open in {selected.network === 'TRC20' ? 'TronScan' : 'BscScan'}
                   </a>
                   <button
                     type="button"
@@ -392,20 +394,40 @@ export default function PaymentVerificationTab({ onUpdated }) {
                     className="btn-secondary text-xs py-2 px-3"
                   >
                     <RefreshCw className={clsx('w-3.5 h-3.5', checkingChain && 'animate-spin')} />
-                    {checkingChain ? 'Checking TRON API…' : 'Check TRON API'}
+                    {checkingChain ? 'Checking BSC RPC…' : 'Verify on BSC'}
                   </button>
                 </div>
 
                 {onchainReport && (
-                  <div className="p-3 bg-dark-800 rounded-xl border border-slate-700 text-xs space-y-1">
+                  <div className="p-3 bg-dark-800 rounded-xl border border-slate-700 text-xs space-y-1.5">
                     <p className="font-semibold text-white">On-Chain Check Result</p>
                     {onchainReport.automatedAvailable ? (
                       <div className="space-y-1 text-slate-300">
-                        <p>Result: {onchainReport.verifiedAll ? <span className="text-emerald-400 font-semibold">All automated checks matched</span> : <span className="text-yellow-400">Mismatch / incomplete — inspect carefully</span>}</p>
+                        <p>
+                          Result:{' '}
+                          {onchainReport.verifiedAll ? (
+                            <span className="text-emerald-400 font-semibold">All automated BSC checks matched</span>
+                          ) : (
+                            <span className="text-yellow-400 font-semibold">
+                              {onchainReport.failureCode || 'Mismatch / incomplete'} — {onchainReport.message}
+                            </span>
+                          )}
+                        </p>
                         {onchainReport.observed && (
-                          <p className="font-mono text-[11px] break-all">
-                            Status: {onchainReport.observed.contractRet || '—'} · Amount: {onchainReport.observed.amount || '—'} · To: {onchainReport.observed.recipient || '—'}
-                          </p>
+                          <div className="font-mono text-[11px] break-all space-y-0.5 text-slate-300">
+                            <p>
+                              Status: {onchainReport.observed.status || '—'} · Confirmations:{' '}
+                              {onchainReport.confirmations ?? onchainReport.observed.confirmations ?? 0}/
+                              {onchainReport.requiredConfirmations ?? 15}
+                            </p>
+                            <p>
+                              Amount: {onchainReport.observed.amountUsdt ?? onchainReport.observed.amount ?? '—'} USDT · Contract:{' '}
+                              {onchainReport.observed.tokenContract || '—'}
+                            </p>
+                            <p>
+                              To: {onchainReport.observed.to || onchainReport.observed.recipient || '—'}
+                            </p>
+                          </div>
                         )}
                       </div>
                     ) : (
@@ -457,7 +479,7 @@ export default function PaymentVerificationTab({ onUpdated }) {
                     value={adminNote}
                     onChange={(e) => setAdminNote(e.target.value)}
                     className="input text-xs"
-                    placeholder="Optional audit note (e.g. block number or TronScan reference)"
+                    placeholder="Optional audit note (e.g. block number or BscScan reference)"
                   />
                 </div>
 

@@ -7,6 +7,7 @@ const axios = require('axios');
 
 process.env.PAYMENTS_MODE = 'demo';
 process.env.WITHDRAWALS_ENABLED = 'false';
+process.env.BSC_AUTO_VERIFY_ENABLED = 'false';
 
 const db = require('../db');
 const {
@@ -20,6 +21,7 @@ const {
   fraudFlagRepository,
   withdrawalRepository,
   adminLogRepository,
+  emailNotificationRepository,
 } = require('../repositories');
 
 const { getRegistrationFeeUsdt, SettingNotConfiguredError } = require('../services/pricing');
@@ -29,13 +31,13 @@ const { settleTransfer } = require('../services/paymentSettlement');
 const withdrawalController = require('../controllers/withdrawalController');
 const realAuthController = require('../controllers/authController');
 const adminController = require('../controllers/adminController');
-const { DEMO_DEPOSIT_ADDRESS } = require('../services/usdtTrc20');
-const { encodeTronAddress } = require('../utils/tronAddress');
+const { DEFAULT_BSC_RECEIVING_ADDRESS, DEFAULT_BSC_USDT_CONTRACT, BSC_CHAIN_ID, BSC_NETWORK } = require('../services/bscVerification');
+const { toChecksumAddress } = require('../utils/bscAddress');
 const { parseUsdt, toUsdtString } = require('../utils/money');
 
-const CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
-const DEPOSIT = encodeTronAddress(Buffer.alloc(20, 7));
-const USER_PAYOUT = encodeTronAddress(Buffer.alloc(20, 9));
+const CONTRACT = DEFAULT_BSC_USDT_CONTRACT;
+const DEPOSIT = toChecksumAddress('0x' + '77'.repeat(20));
+const USER_PAYOUT = toChecksumAddress('0x' + '99'.repeat(20));
 
 function mockRes() {
   const res = { statusCode: 200, body: null };
@@ -177,6 +179,8 @@ function mockRes() {
   transactionRepository.updateStatus = async () => ({});
   walletTransactionRepository.create = async (d) => { state.ledger.push(d); return d; };
   notificationRepository.create = async (d) => { state.notifs.push(d); return d; };
+  emailNotificationRepository.create = async (d) => ({ id: 'em_1', ...d });
+  emailNotificationRepository.updateStatus = async (_id, s) => ({ id: _id, status: s });
   fraudFlagRepository.create = async (d) => { state.flags.push(d); return d; };
 
   await processCommissions('u3', mockClient);
@@ -197,8 +201,8 @@ function mockRes() {
   mockSettings.usdt_level1_reward = '2.500000';
 
   // ---- 4. Payment Settlement: verification, fraud flags, replay guard, activation ----
-  process.env.USDT_TRON_CONTRACT_ADDRESS = CONTRACT;
-  process.env.CRYPTO_CONFIRMATION_REQUIREMENT = '19';
+  process.env.BSC_USDT_CONTRACT_ADDRESS = CONTRACT;
+  process.env.BSC_CONFIRMATION_REQUIREMENT = '15';
   cryptoPaymentRepository.findByIdForUpdate = async (id) => state.sessions[id] || null;
   cryptoPaymentRepository.updateStatus = async (id, status, received) => {
     state.sessions[id].status = status;
@@ -225,7 +229,7 @@ function mockRes() {
   // Wrong contract -> suspicious + fraud flag + user stays unpaid
   const badContract = await settleTransfer({
     sessionId: 's1',
-    transfer: { txHash: 'hash_bad_contract', network: 'TRC20', tokenContract: DEPOSIT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 20 },
+    transfer: { txHash: '0x' + '1'.repeat(64), network: BSC_NETWORK, chainId: BSC_CHAIN_ID, tokenContract: DEPOSIT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 16 },
   });
   assert.strictEqual(badContract.outcome, 'suspicious');
   assert.strictEqual(state.users.u5.is_paid, false);
@@ -235,14 +239,14 @@ function mockRes() {
   state.sessions.s2 = { id: 's2', user_id: 'u5', transaction_id: 'tx_s2', reference: 'RFX-2', deposit_address: DEPOSIT, expected_amount: '4.000000', status: 'pending', expires_at: new Date(Date.now() + 600000) };
   const c1 = await settleTransfer({
     sessionId: 's2',
-    transfer: { txHash: 'hash_good', network: 'TRC20', tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 5 },
+    transfer: { txHash: '0x' + '2'.repeat(64), network: BSC_NETWORK, chainId: BSC_CHAIN_ID, tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 5 },
   });
   assert.strictEqual(c1.outcome, 'confirming');
   assert.strictEqual(state.users.u5.is_paid, false);
 
   const c2 = await settleTransfer({
     sessionId: 's2',
-    transfer: { txHash: 'hash_good', network: 'TRC20', tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 20 },
+    transfer: { txHash: '0x' + '2'.repeat(64), network: BSC_NETWORK, chainId: BSC_CHAIN_ID, tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 16 },
   });
   assert.strictEqual(c2.outcome, 'completed');
   assert.strictEqual(state.users.u5.is_paid, true);
@@ -252,17 +256,17 @@ function mockRes() {
   state.sessions.s3 = { id: 's3', user_id: 'u5', transaction_id: 'tx_s3', reference: 'RFX-3', deposit_address: DEPOSIT, expected_amount: '4.000000', status: 'pending', expires_at: new Date(Date.now() + 600000) };
   const replay = await settleTransfer({
     sessionId: 's3',
-    transfer: { txHash: 'hash_good', network: 'TRC20', tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 20 },
+    transfer: { txHash: '0x' + '2'.repeat(64), network: BSC_NETWORK, chainId: BSC_CHAIN_ID, tokenContract: CONTRACT, toAddress: DEPOSIT, amount: '4.000000', confirmations: 16 },
   });
   assert.strictEqual(replay.outcome, 'duplicate_other_session');
 
   // ---- 5. Payout address & Withdrawals & Admin approval/paid lifecycle ----
-  // Reject platform demo deposit address as user payout address
+  // Reject platform official deposit address as user payout address
   const badAddrRes = mockRes();
-  await realAuthController.setPayoutAddress({ user: { id: 'u3' }, body: { address: DEMO_DEPOSIT_ADDRESS }, ip: '127.0.0.1' }, badAddrRes);
+  await realAuthController.setPayoutAddress({ user: { id: 'u3' }, body: { address: DEFAULT_BSC_RECEIVING_ADDRESS }, ip: '127.0.0.1' }, badAddrRes);
   assert.strictEqual(badAddrRes.statusCode, 400);
 
-  // Accept valid TRON address
+  // Accept valid BEP20 address
   const goodAddrRes = mockRes();
   await realAuthController.setPayoutAddress({ user: { id: 'u3' }, body: { address: USER_PAYOUT }, ip: '127.0.0.1' }, goodAddrRes);
   assert.strictEqual(goodAddrRes.statusCode, 200);
@@ -273,7 +277,7 @@ function mockRes() {
   state.users.u2.account_status = 'active';
   state.users.u2.qualified_referrals_count = 3;
   state.users.u2.wallet_balance = '25.000000';
-  state.users.u2.payout_address = encodeTronAddress(Buffer.alloc(20, 11));
+  state.users.u2.payout_address = toChecksumAddress('0x' + '11'.repeat(20));
   const wdBelowMin = mockRes();
   await withdrawalController.requestWithdrawal({ user: { id: 'u2', role: 'user', isPaid: true, accountStatus: 'active' }, body: { amount: '14.99' }, headers: {} }, wdBelowMin);
   assert.strictEqual(wdBelowMin.statusCode, 400);
@@ -294,6 +298,7 @@ function mockRes() {
     state.withdrawals[w.id] = w;
     return w;
   };
+  withdrawalRepository.findById = async (id) => state.withdrawals[id] || null;
   withdrawalRepository.findByIdForUpdate = async (id) => state.withdrawals[id] || null;
   withdrawalRepository.updateStatus = async (id, status, _admin, _note, _mpesa, _client, txHash) => {
     state.withdrawals[id].status = status;
@@ -318,7 +323,7 @@ function mockRes() {
   await adminController.markWithdrawalPaid({ params: { withdrawalId: 'wd_1' }, body: { txHash: 'not-a-hash', paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appBad);
   assert.strictEqual(appBad.statusCode, 400);
 
-  const validHash = 'a'.repeat(64);
+  const validHash = '0x' + 'a'.repeat(64);
   const appGood = mockRes();
   await adminController.markWithdrawalPaid({ params: { withdrawalId: 'wd_1' }, body: { txHash: validHash, paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' }, appGood);
   assert.strictEqual(appGood.statusCode, 200);

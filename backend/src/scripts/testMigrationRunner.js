@@ -77,6 +77,7 @@ function extractQuotedTokens(sqlBlock) {
     '003_usdt_financial_settings.sql',
     '004_payment_verification_and_withdrawals.sql',
     '005_account_security_email_support.sql',
+    '006_migrate_trc20_to_bep20.sql',
   ]);
 
   const sql004 = fs.readFileSync(path.join(MIG_DIR, '004_payment_verification_and_withdrawals.sql'), 'utf8');
@@ -228,7 +229,7 @@ function extractQuotedTokens(sqlBlock) {
     assert.strictEqual(simDb.executedStatements.length, 0, 'Already applied migrations must not re-execute SQL');
     assert.strictEqual(simDb.released, true);
 
-    // Run 3: Upgrade path from older 17-type Migration 004 constraint -> Migration 005 widens to 21 types
+    // Run 3: Upgrade path from older 17-type Migration 004 constraint -> Migration 005 widens to 21 types + runs 006
     simDb.appliedFilenames = new Set([
       '002_crypto_usdt_trc20.sql',
       '003_usdt_financial_settings.sql',
@@ -238,7 +239,10 @@ function extractQuotedTokens(sqlBlock) {
     simDb.released = false;
     const run3 = await ensureMigrationsApplied();
     assert.strictEqual(run3.status, 'ok');
-    assert.deepStrictEqual(run3.applied, ['005_account_security_email_support.sql']);
+    assert.deepStrictEqual(run3.applied, [
+      '005_account_security_email_support.sql',
+      '006_migrate_trc20_to_bep20.sql',
+    ]);
     for (const t of EXPECTED_005_TYPES) {
       assert(simDb.activeNotificationTypes.has(t), `Type ${t} must be added when upgrading from 004`);
     }

@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminAPI } from '../../lib/api';
-import { isValidTronTxId, tronScanTxUrl } from '../../lib/tron';
+import { isValidBscTxHash, explorerTxUrl } from '../../lib/bsc';
 import Money from '../Money';
 import clsx from 'clsx';
 
@@ -48,6 +48,8 @@ export default function WithdrawalManagementTab({ onUpdated }) {
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [noteOrReason, setNoteOrReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [payoutReport, setPayoutReport] = useState(null);
+  const [verifyingPayout, setVerifyingPayout] = useState(false);
 
   const loadWithdrawals = useCallback(async () => {
     setLoading(true);
@@ -68,9 +70,10 @@ export default function WithdrawalManagementTab({ onUpdated }) {
 
   const openModal = (type, item) => {
     setModal({ type, item });
-    setTxHash('');
+    setTxHash(item?.txHash || '');
     setPaymentConfirmed(false);
     setNoteOrReason('');
+    setPayoutReport(item?.onchainVerificationData || null);
   };
 
   const closeModal = () => {
@@ -78,6 +81,31 @@ export default function WithdrawalManagementTab({ onUpdated }) {
     setTxHash('');
     setPaymentConfirmed(false);
     setNoteOrReason('');
+    setPayoutReport(null);
+  };
+
+  const handleVerifyPayoutOnChain = async () => {
+    if (!modal?.item) return;
+    const cleanTx = txHash.trim();
+    if (!isValidBscTxHash(cleanTx)) {
+      return toast.error('Enter a valid 66-character BNB Smart Chain payout hash starting with 0x.');
+    }
+    setVerifyingPayout(true);
+    try {
+      const { data } = await adminAPI.verifyWithdrawalPayoutOnChain(modal.item._id, cleanTx);
+      setPayoutReport(data.report);
+      if (data.report?.verifiedAll) {
+        toast.success('Outgoing BEP20 payout verified on BNB Smart Chain!');
+      } else if (data.report?.automatedAvailable) {
+        toast.error(data.report?.message || 'BSC payout verification failed.');
+      } else {
+        toast(data.report?.message || 'RPC unavailable — verify manually on BscScan.');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not verify payout on BNB Smart Chain.');
+    } finally {
+      setVerifyingPayout(false);
+    }
   };
 
   const handleConfirm = async (e) => {
@@ -93,21 +121,21 @@ export default function WithdrawalManagementTab({ onUpdated }) {
         await adminAPI.markWithdrawalProcessing(item._id, noteOrReason.trim() || null);
         toast.success('Withdrawal marked as processing.');
       } else if (type === 'pay') {
-        const cleanTx = txHash.trim().replace(/^0x/i, '');
-        if (!isValidTronTxId(cleanTx)) {
+        const cleanTx = txHash.trim();
+        if (!isValidBscTxHash(cleanTx)) {
           setSubmitting(false);
-          return toast.error('Enter a valid 64-character TRON payout TXID.');
+          return toast.error('Enter a valid 66-character BNB Smart Chain payout TXID starting with 0x.');
         }
         if (!paymentConfirmed) {
           setSubmitting(false);
-          return toast.error('Confirm that the USDT transfer has been sent on TRON.');
+          return toast.error('Confirm that the USDT transfer has been sent on BNB Smart Chain (BEP20).');
         }
         await adminAPI.markWithdrawalPaid(item._id, {
           txHash: cleanTx,
           paymentConfirmed: true,
           adminNote: noteOrReason.trim() || null,
         });
-        toast.success('Withdrawal marked as paid and TXID recorded.');
+        toast.success('Withdrawal verified & marked as paid.');
       } else if (type === 'reject') {
         if (!noteOrReason.trim()) {
           setSubmitting(false);
@@ -133,6 +161,10 @@ export default function WithdrawalManagementTab({ onUpdated }) {
 
   return (
     <div className="space-y-4">
+      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200">
+        <strong>BNB Smart Chain (BEP20) Gas Notice:</strong> Outgoing BEP20 USDT payouts are sent manually from the company Trust Wallet and verified on-chain before marking as paid. Ensure the sending wallet holds a small BNB balance for BSC gas fees.
+      </div>
+
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {STATUS_FILTERS.map((f) => {
@@ -189,7 +221,7 @@ export default function WithdrawalManagementTab({ onUpdated }) {
                 <tr className="border-b border-slate-800 text-left">
                   <th className="text-xs text-slate-500 font-medium px-6 py-4">Member</th>
                   <th className="text-xs text-slate-500 font-medium px-4 py-4">Amount</th>
-                  <th className="text-xs text-slate-500 font-medium px-4 py-4">TRON Address (TRC20)</th>
+                  <th className="text-xs text-slate-500 font-medium px-4 py-4">Payout Address (BEP20)</th>
                   <th className="text-xs text-slate-500 font-medium px-4 py-4">Requested</th>
                   <th className="text-xs text-slate-500 font-medium px-4 py-4">Status / TXID</th>
                   <th className="text-xs text-slate-500 font-medium px-4 py-4">Actions</th>
@@ -234,10 +266,11 @@ export default function WithdrawalManagementTab({ onUpdated }) {
                           <div className="flex items-center gap-1 text-[11px] font-mono text-emerald-300">
                             <span>{w.txHash.slice(0, 10)}...</span>
                             <a
-                              href={w.explorerUrl || tronScanTxUrl(w.txHash)}
+                              href={w.explorerUrl || explorerTxUrl(w.txHash, w.network || 'BEP20')}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="text-brand-400 hover:text-brand-300"
+                              aria-label={w.network === 'TRC20' ? 'Open on TronScan' : 'Open on BscScan'}
                             >
                               <ExternalLink className="w-3 h-3" />
                             </a>
@@ -303,7 +336,7 @@ export default function WithdrawalManagementTab({ onUpdated }) {
                 <h3 className="text-base font-bold text-white">
                   {modal.type === 'approve' && 'Approve Withdrawal Request'}
                   {modal.type === 'processing' && 'Mark Withdrawal as Processing'}
-                  {modal.type === 'pay' && 'Confirm Payout & Record TRON TXID'}
+                  {modal.type === 'pay' && 'Confirm BEP20 Payout & Record BSC TXID'}
                   {modal.type === 'reject' && 'Reject & Refund Withdrawal'}
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -316,23 +349,49 @@ export default function WithdrawalManagementTab({ onUpdated }) {
             </div>
 
             <div className="p-3 bg-dark-800 rounded-xl text-xs space-y-1">
-              <p className="text-slate-400">Member Payout Address (TRC20):</p>
+              <p className="text-slate-400">Member Payout Address ({modal.item.network || 'BEP20'}):</p>
               <p className="font-mono text-brand-300 break-all">{modal.item.payoutAddress || '—'}</p>
             </div>
 
             {modal.type === 'pay' && (
               <>
                 <div>
-                  <label className="label" htmlFor="payoutTxHash">Blockchain Payout TXID (64 hex chars) *</label>
-                  <input
-                    id="payoutTxHash"
-                    className="input font-mono text-xs"
-                    placeholder="Enter the TRON transaction hash of the sent USDT..."
-                    value={txHash}
-                    onChange={(e) => setTxHash(e.target.value)}
-                    required
-                  />
+                  <label className="label" htmlFor="payoutTxHash">Blockchain Payout TXID (0x + 64 hex chars) *</label>
+                  <div className="flex gap-2">
+                    <input
+                      id="payoutTxHash"
+                      className="input font-mono text-xs flex-1"
+                      placeholder="0x... (BNB Smart Chain transaction hash)"
+                      value={txHash}
+                      onChange={(e) => {
+                        setTxHash(e.target.value);
+                        setPayoutReport(null);
+                      }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyPayoutOnChain}
+                      disabled={verifyingPayout || !isValidBscTxHash(txHash)}
+                      className="btn-secondary text-xs px-3 whitespace-nowrap"
+                    >
+                      {verifyingPayout ? 'Checking…' : 'Verify BSC'}
+                    </button>
+                  </div>
                 </div>
+                {payoutReport && (
+                  <div className="p-3 rounded-xl bg-dark-800 border border-slate-700 text-xs space-y-1">
+                    {payoutReport.automatedAvailable ? (
+                      <p className={payoutReport.verifiedAll ? 'text-emerald-400 font-semibold' : 'text-red-300 font-semibold'}>
+                        {payoutReport.verifiedAll
+                          ? `Verified on BSC (${payoutReport.observed?.amountUsdt || modal.item.amount?.usdt} USDT to ${payoutReport.observed?.to})`
+                          : `${payoutReport.failureCode}: ${payoutReport.message}`}
+                      </p>
+                    ) : (
+                      <p className="text-yellow-300">{payoutReport.message}</p>
+                    )}
+                  </div>
+                )}
                 <label className="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
@@ -341,7 +400,7 @@ export default function WithdrawalManagementTab({ onUpdated }) {
                     className="mt-0.5 rounded border-slate-600 bg-dark-900 text-brand-500"
                   />
                   <span>
-                    I confirm that {modal.item.amount?.usdt} USDT (TRC20) has been sent on-chain to the member&apos;s TRON address above.
+                    I confirm that {modal.item.netAmount?.usdt || modal.item.amount?.usdt} USDT (BNB Smart Chain BEP20) has been sent on-chain to the member&apos;s address above.
                   </span>
                 </label>
               </>

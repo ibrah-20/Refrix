@@ -155,7 +155,7 @@ export default function SupportPage() {
         <div className="card p-4 space-y-1.5">
           <p className="text-xs font-semibold text-yellow-400 uppercase tracking-wider">Payment &amp; Withdrawal Help</p>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Include your 64-character TRON (TRC20) TXID or withdrawal ID in the reference field for faster review.
+            Include your 0x BNB Smart Chain (BEP20) transaction hash or withdrawal ID in the reference field for faster review.
           </p>
         </div>
 
@@ -264,7 +264,7 @@ export default function SupportPage() {
               value={form.transactionReference}
               onChange={handleChange}
               className="input font-mono text-sm"
-              placeholder="TRON TXID or withdrawal ID"
+              placeholder="0x... BSC TXID or withdrawal ID"
             />
           </div>
         </div>

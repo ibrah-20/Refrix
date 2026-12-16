@@ -3,14 +3,14 @@ const { parseUsdt, toUsdtString } = require('../utils/money');
 
 /**
  * USDT ledger-based accounting (authoritative). Legacy KES rows are excluded
- * (rail <> 'usdt_trc20' / currency <> 'USDT') but never modified.
+ * (rail NOT IN ('usdt_trc20', 'usdt_bep20') / currency <> 'USDT') but never modified.
  * company revenue = USDT registration fees collected - USDT referral commissions paid.
  */
 async function getUsdtCompanyAccounting(dbClient = db) {
   const [coll, comm, wd] = await Promise.all([
     dbClient.query(`SELECT COUNT(*) AS count, COALESCE(SUM(amount),0) AS total,
                            COUNT(*) FILTER (WHERE description ILIKE '%SIMULATED%') AS simulated_count
-                    FROM transactions WHERE type='registration' AND status='completed' AND rail='usdt_trc20'`),
+                    FROM transactions WHERE type='registration' AND status='completed' AND rail IN ('usdt_trc20', 'usdt_bep20')`),
     dbClient.query(`SELECT COALESCE(SUM(amount),0) AS total FROM wallet_transactions
                     WHERE type='referral_reward' AND currency='USDT' AND status='completed'`),
     dbClient.query(`SELECT COALESCE(SUM(source_company_amount),0) AS total FROM withdrawals

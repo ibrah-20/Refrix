@@ -13,6 +13,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_for_offline_
 process.env.PAYMENTS_MODE = 'manual';
 process.env.WITHDRAWALS_ENABLED = 'true';
 process.env.EVIDENCE_STORAGE_MODE = 'local';
+process.env.BSC_AUTO_VERIFY_ENABLED = 'false';
 
 const db = require('../db');
 const {
@@ -26,6 +27,7 @@ const {
   withdrawalRepository,
   adminLogRepository,
   registrationPaymentRepository,
+  emailNotificationRepository,
 } = require('../repositories');
 
 const { parseMultipartBuffer } = require('../middleware/uploadEvidence');
@@ -35,13 +37,13 @@ const paymentController = require('../controllers/paymentController');
 const referralController = require('../controllers/referralController');
 const withdrawalController = require('../controllers/withdrawalController');
 const adminController = require('../controllers/adminController');
-const { encodeTronAddress } = require('../utils/tronAddress');
+const { toChecksumAddress } = require('../utils/bscAddress');
 const { parseUsdt, toUsdtString } = require('../utils/money');
-const { DEFAULT_USDT_TRC20_CONTRACT, DEFAULT_PLATFORM_DEPOSIT_ADDRESS } = require('../services/tronVerification');
+const { DEFAULT_BSC_USDT_CONTRACT, DEFAULT_BSC_RECEIVING_ADDRESS } = require('../services/bscVerification');
 
-const DEPOSIT_ADDR = DEFAULT_PLATFORM_DEPOSIT_ADDRESS;
-const PAYOUT_ADDR_1 = encodeTronAddress(Buffer.alloc(20, 4));
-const PAYOUT_ADDR_2 = encodeTronAddress(Buffer.alloc(20, 5));
+const DEPOSIT_ADDR = DEFAULT_BSC_RECEIVING_ADDRESS;
+const PAYOUT_ADDR_1 = toChecksumAddress('0x' + '44'.repeat(20));
+const PAYOUT_ADDR_2 = toChecksumAddress('0x' + '55'.repeat(20));
 
 // Minimal valid 1x1 PNG buffer
 const VALID_PNG = Buffer.from([
@@ -105,10 +107,14 @@ function buildMultipart(fields, file) {
       max_reward_level: 2,
       min_qualified_referrals: 3,
       max_withdrawals_per_day: 3,
+      active_network: 'BEP20',
+      bsc_deposit_address: DEPOSIT_ADDR,
+      bsc_usdt_contract: DEFAULT_BSC_USDT_CONTRACT,
+      bsc_confirmation_requirement: 15,
       platform_deposit_address: DEPOSIT_ADDR,
-      usdt_token_contract: DEFAULT_USDT_TRC20_CONTRACT,
+      usdt_token_contract: DEFAULT_BSC_USDT_CONTRACT,
       payment_instructions: null,
-      crypto_confirmation_requirement: 19,
+      crypto_confirmation_requirement: 15,
       fx_cache_ttl_seconds: 300,
       fx_max_stale_seconds: 86400,
     },
@@ -297,7 +303,7 @@ function buildMultipart(fields, file) {
       transaction_id: d.transactionId,
       amount: d.amount,
       currency: d.currency || 'USDT',
-      network: d.network || 'TRC20',
+      network: d.network || 'BEP20',
       deposit_address: d.depositAddress,
       token_contract: d.tokenContract,
       tx_hash: d.txHash.toLowerCase(),
@@ -385,6 +391,8 @@ function buildMultipart(fields, file) {
 
   walletTransactionRepository.create = async (d) => { state.ledger.push(d); return d; };
   notificationRepository.create = async (d) => { state.notifs.push(d); return d; };
+  emailNotificationRepository.create = async (d) => ({ id: nextId('em'), ...d });
+  emailNotificationRepository.updateStatus = async (_id, s) => ({ id: _id, status: s });
   adminLogRepository.create = async (d) => { state.adminLogs.push(d); return d; };
 
   // =========================================================================
@@ -434,29 +442,29 @@ function buildMultipart(fields, file) {
   // TEST 2: Evidence upload validation (magic bytes + spoof rejection) & TXID uniqueness
   // =========================================================================
   const badUpload = buildMultipart(
-    { txHash: '1'.repeat(64) },
+    { txHash: '0x' + '1'.repeat(64) },
     { fieldName: 'screenshot', filename: 'evil.png', mimeType: 'image/png', buffer: Buffer.from('<svg onload=alert(1)>') }
   );
   assert.throws(() => parseMultipartBuffer(badUpload.buffer, badUpload.contentType), /Unsupported screenshot format/);
 
   const goodUpload = buildMultipart(
-    { txHash: '1'.repeat(64) },
+    { txHash: '0x' + '1'.repeat(64) },
     { fieldName: 'screenshot', filename: 'proof.png', mimeType: 'image/png', buffer: VALID_PNG }
   );
   const parsedGood = parseMultipartBuffer(goodUpload.buffer, goodUpload.contentType);
   assert.strictEqual(parsedGood.uploadedFile.mimeType, 'image/png');
-  assert.strictEqual(parsedGood.fields.txHash, '1'.repeat(64));
+  assert.strictEqual(parsedGood.fields.txHash, '0x' + '1'.repeat(64));
 
   // Missing screenshot rejected
   const noImgRes = mockRes();
   await paymentController.submitRegistrationPayment(
-    { user: alicePendingReqUser, body: { txHash: 'b'.repeat(64) }, headers: {}, uploadedFile: null, ip: '127.0.0.1' },
+    { user: alicePendingReqUser, body: { txHash: '0x' + 'b'.repeat(64) }, headers: {}, uploadedFile: null, ip: '127.0.0.1' },
     noImgRes
   );
   assert.strictEqual(noImgRes.statusCode, 400);
 
   // Valid submission by Alice (ignores any frontend-supplied amount)
-  const txHash1 = 'b'.repeat(64);
+  const txHash1 = '0x' + 'b'.repeat(64);
   const sub1Res = mockRes();
   await paymentController.submitRegistrationPayment(
     {
@@ -532,7 +540,7 @@ function buildMultipart(fields, file) {
   assert.strictEqual(state.users[aliceId].referral_code, null);
 
   // Alice submits new TXID after resubmission
-  const txHash2 = 'c'.repeat(64);
+  const txHash2 = '0x' + 'c'.repeat(64);
   const sub2Res = mockRes();
   await paymentController.submitRegistrationPayment(
     {
@@ -575,7 +583,7 @@ function buildMultipart(fields, file) {
   await adminController.approveRegistrationPayment(
     {
       params: { paymentId: payment2Id },
-      body: { verificationChecklist: fullChecklist, adminNote: 'Verified on TronScan' },
+      body: { verificationChecklist: fullChecklist, adminNote: 'Verified on BscScan' },
       user: { id: 'admin1' },
       ip: '127.0.0.1',
     },
@@ -605,16 +613,16 @@ function buildMultipart(fields, file) {
     referralCode: state.users[aliceId].referral_code,
   };
 
-  // Reject invalid TRON address & platform deposit address
+  // Reject invalid BEP20 address (such as TRON address) & platform deposit address
   const invalidAddrRes = mockRes();
-  await authController.setPayoutAddress({ user: aliceActiveUser, body: { address: '0x1234' }, ip: '127.0.0.1' }, invalidAddrRes);
+  await authController.setPayoutAddress({ user: aliceActiveUser, body: { address: 'TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26' }, ip: '127.0.0.1' }, invalidAddrRes);
   assert.strictEqual(invalidAddrRes.statusCode, 400);
 
   const platAddrRes = mockRes();
   await authController.setPayoutAddress({ user: aliceActiveUser, body: { address: DEPOSIT_ADDR }, ip: '127.0.0.1' }, platAddrRes);
   assert.strictEqual(platAddrRes.statusCode, 400);
 
-  // Save valid TRON address
+  // Save valid BEP20 address
   const saveAddrRes = mockRes();
   await authController.setPayoutAddress({ user: aliceActiveUser, body: { address: PAYOUT_ADDR_1 }, ip: '127.0.0.1' }, saveAddrRes);
   assert.strictEqual(saveAddrRes.statusCode, 200);
@@ -667,14 +675,14 @@ function buildMultipart(fields, file) {
   // Cannot mark paid without confirmation flag
   const wdPayNoConfirm = mockRes();
   await adminController.markWithdrawalPaid(
-    { params: { withdrawalId: wd1Id }, body: { txHash: 'd'.repeat(64), paymentConfirmed: false }, user: { id: 'admin1' }, ip: '127.0.0.1' },
+    { params: { withdrawalId: wd1Id }, body: { txHash: '0x' + 'd'.repeat(64), paymentConfirmed: false }, user: { id: 'admin1' }, ip: '127.0.0.1' },
     wdPayNoConfirm
   );
   assert.strictEqual(wdPayNoConfirm.statusCode, 400);
 
   const wdPayRes = mockRes();
   await adminController.markWithdrawalPaid(
-    { params: { withdrawalId: wd1Id }, body: { txHash: 'd'.repeat(64), paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' },
+    { params: { withdrawalId: wd1Id }, body: { txHash: '0x' + 'd'.repeat(64), paymentConfirmed: true }, user: { id: 'admin1' }, ip: '127.0.0.1' },
     wdPayRes
   );
   assert.strictEqual(wdPayRes.statusCode, 200);
@@ -719,22 +727,29 @@ function buildMultipart(fields, file) {
   assert.ok(migSql.includes('idx_registration_payments_tx_hash_unique'));
   assert.ok(migSql.includes('idx_withdrawals_one_active_per_user'));
   assert.ok(migSql.includes('amount >= 15.000000'));
-  assert.ok(migSql.includes(DEFAULT_PLATFORM_DEPOSIT_ADDRESS), 'Migration 004 must seed official platform deposit address');
+  assert.ok(migSql.includes('TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26'), 'Migration 004 historical seed preserved');
   assert.ok(
     migSql.indexOf('ADD COLUMN IF NOT EXISTS paid_at') < migSql.indexOf("SET status = 'paid'"),
     'paid_at column must be added before UPDATE withdrawals SET status = paid'
   );
 
-  // Platform deposit resolution defaults to TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26 and honors admin override
-  const prevEnvDeposit = process.env.CRYPTO_DEPOSIT_ADDRESS;
-  delete process.env.CRYPTO_DEPOSIT_ADDRESS;
+  // Verify Migration 004 & Migration 006 constraints and platform deposit defaults
+  const mig006Sql = fs.readFileSync(
+    path.join(__dirname, '../config/migrations/006_migrate_trc20_to_bep20.sql'),
+    'utf8'
+  );
+  assert.ok(mig006Sql.includes(DEFAULT_BSC_RECEIVING_ADDRESS), 'Migration 006 must set official BEP20 receiving address');
+  assert.ok(mig006Sql.includes(DEFAULT_BSC_USDT_CONTRACT), 'Migration 006 must set BSC USDT contract');
+
+  const prevEnvDeposit = process.env.BSC_USDT_RECEIVING_ADDRESS;
+  delete process.env.BSC_USDT_RECEIVING_ADDRESS;
   const resolvedDefault = paymentController.resolveDepositConfig({});
   assert.strictEqual(resolvedDefault.depositAddressConfigured, true);
-  assert.strictEqual(resolvedDefault.depositAddress, 'TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26');
-  const overrideAddr = encodeTronAddress(Buffer.alloc(20, 8));
-  const resolvedOverride = paymentController.resolveDepositConfig({ platform_deposit_address: overrideAddr });
+  assert.strictEqual(resolvedDefault.depositAddress, DEFAULT_BSC_RECEIVING_ADDRESS);
+  const overrideAddr = toChecksumAddress('0x' + '88'.repeat(20));
+  const resolvedOverride = paymentController.resolveDepositConfig({ bsc_deposit_address: overrideAddr });
   assert.strictEqual(resolvedOverride.depositAddress, overrideAddr);
-  if (prevEnvDeposit !== undefined) process.env.CRYPTO_DEPOSIT_ADDRESS = prevEnvDeposit;
+  if (prevEnvDeposit !== undefined) process.env.BSC_USDT_RECEIVING_ADDRESS = prevEnvDeposit;
 
   // Ensure no service role key, private key, or secret key references in frontend source
   const frontendDir = path.join(__dirname, '../../../frontend');

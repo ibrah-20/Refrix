@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import useAuthStore from '../../lib/store';
 import { authAPI, paymentAPI } from '../../lib/api';
-import { isValidTronTxId, tronScanTxUrl } from '../../lib/tron';
+import { isValidBscTxHash, explorerTxUrl } from '../../lib/bsc';
 import { OFFICIAL_SUPPORT_EMAIL } from '../../lib/constants';
 import Money, { FxNote } from '../../components/Money';
 import AddressQr from '../../components/AddressQr';
@@ -28,8 +28,8 @@ const STATUS_META = {
   pending_review: {
     label: 'Pending Verification',
     badge: 'badge-yellow',
-    title: 'Payment Submitted — Awaiting Admin Blockchain Verification',
-    desc: 'Your transaction ID and screenshot are in the verification queue. An administrator will check the TRON blockchain and activate your account once confirmed.',
+    title: 'Payment Submitted — Awaiting BNB Smart Chain Verification',
+    desc: 'Your transaction hash and screenshot are in the verification queue. Refrix verifies transactions on BNB Smart Chain (BEP20) before activating your account.',
     boxClass: 'bg-yellow-500/10 border-yellow-500/30 text-yellow-200',
     icon: Clock,
   },
@@ -45,7 +45,7 @@ const STATUS_META = {
     label: 'Rejected',
     badge: 'badge-red',
     title: 'Registration Payment Rejected',
-    desc: 'Your previous payment submission could not be verified. Review the reason below and submit a valid transaction.',
+    desc: 'Your previous payment submission could not be verified. Review the reason below and submit a valid BEP20 transaction.',
     boxClass: 'bg-red-500/10 border-red-500/30 text-red-200',
     icon: XCircle,
   },
@@ -53,7 +53,7 @@ const STATUS_META = {
     label: 'Approved',
     badge: 'badge-green',
     title: 'Account Activated',
-    desc: 'Your payment has been verified on the TRON blockchain. Your referral code and dashboard are now unlocked.',
+    desc: 'Your payment has been verified on BNB Smart Chain (BEP20). Your referral code and dashboard are now unlocked.',
     boxClass: 'bg-brand-500/10 border-brand-500/30 text-brand-200',
     icon: CheckCircle,
   },
@@ -142,7 +142,7 @@ export default function RegistrationPaymentPage() {
     if (!info?.depositAddress) return;
     navigator.clipboard.writeText(info.depositAddress);
     setCopiedAddr(true);
-    toast.success('TRON (TRC20) deposit address copied!');
+    toast.success('BNB Smart Chain (BEP20) deposit address copied!');
     setTimeout(() => setCopiedAddr(false), 2000);
   };
 
@@ -164,9 +164,9 @@ export default function RegistrationPaymentPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const cleanTx = txHash.trim().replace(/^0x/i, '');
-    if (!isValidTronTxId(cleanTx)) {
-      return toast.error('Enter a valid 64-character TRON transaction ID (TXID).');
+    const cleanTx = txHash.trim();
+    if (!isValidBscTxHash(cleanTx)) {
+      return toast.error('Enter a valid 66-character BNB Smart Chain transaction hash starting with 0x.');
     }
     if (!file) {
       return toast.error('Please attach your payment confirmation screenshot.');
@@ -219,13 +219,13 @@ export default function RegistrationPaymentPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Registration Payment Verification</h1>
           <p className="text-slate-400 text-sm mt-1">
-            Pay the one-time activation fee in USDT on the TRON (TRC20) network to unlock your referral link and wallet.
+            Pay the one-time activation fee in USDT on BNB Smart Chain (BEP20) to unlock your referral link and wallet.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 self-start">
           {!isActivated && (
             <a href="#how-to-pay-usdt" className="btn-secondary text-sm py-2 px-4">
-              How to Pay Using USDT (TRC20)
+              How to Pay Using USDT (BEP20)
             </a>
           )}
           <button onClick={loadInfo} className="btn-secondary text-sm py-2 px-4">
@@ -263,7 +263,7 @@ export default function RegistrationPaymentPage() {
           <div>
             <p className="text-sm font-semibold text-yellow-300">Account Status: Pending Payment</p>
             <p className="text-xs text-yellow-200/80 mt-1">
-              Send the exact registration fee below, then submit your TRON transaction ID (TXID) and confirmation screenshot. Your referral code will be generated immediately once an administrator verifies the transaction on-chain.
+              Send the exact registration fee below, then submit your 0x BNB Smart Chain transaction hash (TXID) and confirmation screenshot. Your referral code will be generated immediately once verified on-chain.
             </p>
           </div>
         </div>
@@ -288,12 +288,12 @@ export default function RegistrationPaymentPage() {
               <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
                 <span className="font-mono break-all text-slate-300">TXID: {latest.txHash}</span>
                 <a
-                  href={latest.explorerUrl || tronScanTxUrl(latest.txHash)}
+                  href={latest.explorerUrl || explorerTxUrl(latest.txHash, latest.network || 'BEP20')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-brand-400 hover:text-brand-300 underline"
                 >
-                  View on TronScan <ExternalLink className="w-3 h-3" />
+                  View on {latest.network === 'TRC20' ? 'TronScan' : 'BscScan'} <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             </div>
@@ -316,7 +316,7 @@ export default function RegistrationPaymentPage() {
                 Currency: {info?.currency || 'USDT'}
               </span>
               <span className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                Network: TRON ({info?.network || 'TRC20'})
+                Network: {info?.networkName || `BNB Smart Chain (${info?.network || 'BEP20'})`}
               </span>
             </div>
           </div>
@@ -333,7 +333,7 @@ export default function RegistrationPaymentPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                     <label className="label mb-0">Official Refrix Deposit Wallet Address</label>
                     <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full">
-                      TRON (TRC20) Network Only
+                      BNB Smart Chain (BEP20) Only
                     </span>
                   </div>
                   <div className="flex gap-2">
@@ -353,13 +353,13 @@ export default function RegistrationPaymentPage() {
                     </button>
                   </div>
                   <p className="text-xs text-amber-300/90 mt-1.5">
-                    This is Refrix&apos;s official receiving wallet for registration fees. Send <strong>USDT on TRON (TRC20)</strong> only — never ERC20 or BEP20.
+                    This is Refrix&apos;s official receiving wallet for registration fees. Send <strong>USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20)</strong> only — sending on the wrong network can result in permanent loss of funds.
                   </p>
                 </div>
 
                 <div className="text-xs text-slate-400 space-y-1">
                   <p>
-                    USDT Contract: <span className="font-mono text-slate-300 break-all">{info.tokenContract}</span>
+                    BSC USDT Contract: <span className="font-mono text-slate-300 break-all">{info.tokenContract}</span>
                   </p>
                   <p className="text-slate-300 leading-relaxed">{info.instructions}</p>
                 </div>
@@ -369,8 +369,8 @@ export default function RegistrationPaymentPage() {
                     <ShieldCheck className="w-4 h-4 text-brand-400" /> Payment Instructions
                   </p>
                   <ol className="list-decimal list-inside space-y-1 text-slate-400">
-                    <li>Send exactly <strong className="text-white">{info.registrationFee?.usdt} USDT</strong> using the <strong className="text-white">TRON (TRC20)</strong> network.</li>
-                    <li>Copy the 64-character blockchain transaction ID (TXID) from your wallet or TronScan.</li>
+                    <li>Send exactly <strong className="text-white">{info.registrationFee?.usdt} USDT</strong> using the <strong className="text-white">BNB Smart Chain (BEP20)</strong> network.</li>
+                    <li>Copy the 66-character <strong className="text-white">0x...</strong> transaction hash (TXID) from Binance, Trust Wallet, or BscScan.</li>
                     <li>Take a clear screenshot of the completed transfer confirmation and upload both below.</li>
                   </ol>
                 </div>
@@ -399,12 +399,12 @@ export default function RegistrationPaymentPage() {
               name="txHash"
               value={txHash}
               onChange={(e) => setTxHash(e.target.value)}
-              placeholder="64-character TRON transaction hash (e.g. a1b2c3...)"
+              placeholder="0x... (66-character BNB Smart Chain transaction hash)"
               className="input font-mono text-sm"
               required
             />
-            {txHash && !isValidTronTxId(txHash) && (
-              <p className="text-xs text-yellow-400 mt-1">Must be a valid 64-character hexadecimal TRON TXID.</p>
+            {txHash && !isValidBscTxHash(txHash) && (
+              <p className="text-xs text-yellow-400 mt-1">Must be a valid 66-character BNB Smart Chain hash starting with 0x.</p>
             )}
           </div>
 
@@ -444,7 +444,7 @@ export default function RegistrationPaymentPage() {
         </form>
       )}
 
-      {/* Step-by-Step USDT (TRC20) Deposit Guide */}
+      {/* Step-by-Step USDT (BEP20) Deposit Guide */}
       {!isActivated && <UsdtDepositGuide fee={info?.registrationFee?.usdt} />}
 
       {/* Email verification & Payment support */}
@@ -515,12 +515,12 @@ export default function RegistrationPaymentPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                     <span>Submitted {new Date(p.createdAt).toLocaleString()}</span>
                     <a
-                      href={p.explorerUrl || tronScanTxUrl(p.txHash)}
+                      href={p.explorerUrl || explorerTxUrl(p.txHash, p.network || 'BEP20')}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-brand-400 hover:text-brand-300 inline-flex items-center gap-1"
                     >
-                      TronScan <ExternalLink className="w-3 h-3" />
+                      {p.network === 'TRC20' ? 'TronScan' : 'BscScan'} <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 const axios = require('axios');
 const { emailNotificationRepository } = require('../repositories');
 const { formatUsdt } = require('../utils/money');
-const { getTronExplorerUrl } = require('./tronVerification');
+const { getExplorerUrl } = require('./bscVerification');
 const logger = require('../utils/logger');
 const {
   ALLOWED_NOTIFICATION_TYPES,
@@ -388,6 +388,7 @@ async function sendPaymentSubmittedEmail(user, payment, { isResubmission = false
       user_email: user.email,
       amount: amountStr,
       payment_reference: payment.tx_hash || payment.id,
+      network: payment.network || 'BEP20',
       date: payment.created_at || new Date().toISOString(),
       payment_url: `${getAppUrl()}/payment`,
     },
@@ -408,6 +409,7 @@ async function sendPaymentVerifiedEmail(user, payment) {
       user_email: user.email,
       amount: amountStr,
       payment_reference: payment.tx_hash || payment.id,
+      network: payment.network || 'BEP20',
       referral_code: user.referral_code || user.referralCode || '',
       date: payment.reviewed_at || new Date().toISOString(),
       dashboard_url: `${getAppUrl()}/dashboard`,
@@ -452,6 +454,7 @@ async function sendWithdrawalSubmittedEmail(user, withdrawal) {
       user_email: user.email,
       amount: amountStr,
       withdrawal_reference: withdrawal.id,
+      network: withdrawal.network || (withdrawal.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20'),
       wallet_address: withdrawal.payout_address_snapshot || user.payout_address || user.payoutAddress || '',
       date: withdrawal.created_at || new Date().toISOString(),
     },
@@ -472,6 +475,7 @@ async function sendWithdrawalApprovedEmail(user, withdrawal) {
       user_email: user.email,
       amount: amountStr,
       withdrawal_reference: withdrawal.id,
+      network: withdrawal.network || (withdrawal.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20'),
       wallet_address: withdrawal.payout_address_snapshot || user.payout_address || '',
       date: withdrawal.approved_at || new Date().toISOString(),
     },
@@ -492,6 +496,7 @@ async function sendWithdrawalProcessingEmail(user, withdrawal) {
       user_email: user.email,
       amount: amountStr,
       withdrawal_reference: withdrawal.id,
+      network: withdrawal.network || (withdrawal.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20'),
       wallet_address: withdrawal.payout_address_snapshot || user.payout_address || '',
       date: withdrawal.processing_at || new Date().toISOString(),
     },
@@ -512,6 +517,7 @@ async function sendWithdrawalRejectedEmail(user, withdrawal, { reason } = {}) {
       user_email: user.email,
       amount: amountStr,
       withdrawal_reference: withdrawal.id,
+      network: withdrawal.network || (withdrawal.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20'),
       wallet_address: withdrawal.payout_address_snapshot || user.payout_address || '',
       rejection_reason: reason || withdrawal.rejection_reason || 'Withdrawal request rejected.',
       date: withdrawal.rejected_at || new Date().toISOString(),
@@ -527,6 +533,7 @@ async function sendWithdrawalCompletedEmail(user, withdrawal, { txHash } = {}) {
     return null;
   }
   const amountStr = `${formatUsdt(String(withdrawal.amount))} ${withdrawal.currency || 'USDT'}`;
+  const wdNetwork = withdrawal.network || (withdrawal.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20');
   return dispatchNotification({
     userId: user.id,
     recipientEmail: user.email,
@@ -537,10 +544,11 @@ async function sendWithdrawalCompletedEmail(user, withdrawal, { txHash } = {}) {
       user_name: user.full_name || user.fullName,
       user_email: user.email,
       amount: amountStr,
+      network: wdNetwork,
       withdrawal_reference: withdrawal.id,
       wallet_address: withdrawal.payout_address_snapshot || user.payout_address || '',
       transaction_id: finalTx,
-      explorer_url: getTronExplorerUrl(finalTx),
+      explorer_url: getExplorerUrl(finalTx, wdNetwork),
       date: withdrawal.paid_at || new Date().toISOString(),
     },
   });

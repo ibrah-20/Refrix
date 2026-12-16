@@ -181,7 +181,7 @@ export default function AdminPage() {
                     <p className="text-sm font-semibold text-yellow-300">
                       {pendingPayCount} Registration Payment{pendingPayCount > 1 ? 's' : ''} Pending Verification
                     </p>
-                    <p className="text-xs text-yellow-200/70">Verify TXIDs on TRON before activating accounts.</p>
+                    <p className="text-xs text-yellow-200/70">Verify TXIDs on BNB Smart Chain (BEP20) before activating accounts.</p>
                   </div>
                   <button onClick={() => setActiveTab('payments')} className="btn-primary text-xs py-2 px-3 whitespace-nowrap">
                     Review Payments
@@ -240,7 +240,7 @@ export default function AdminPage() {
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Gross Registration Revenue</p>
                 <div className="text-xl font-bold text-white"><Money amount={stats.grossRevenue} size="lg" /></div>
-                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations (USDT TRC20)</p>
+                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations (USDT BEP20 / TRC20)</p>
               </div>
 
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
@@ -400,7 +400,7 @@ export default function AdminPage() {
                 <thead>
                   <tr className="border-b border-slate-800">
                     <th className="text-xs text-slate-500 font-medium px-6 py-4 text-left">User</th>
-                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Payout address (TRC20)</th>
+                    <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Payout address (BEP20)</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Status</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Balance</th>
                     <th className="text-xs text-slate-500 font-medium px-4 py-4 text-left">Referrals</th>
@@ -707,8 +707,8 @@ function SettingsTab() {
         const s = data.settings;
         setMeta(s);
         setForm({
-          platformDepositAddress: s.platformDepositAddress ?? '',
-          usdtTokenContract: s.usdtTokenContract ?? 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+          platformDepositAddress: s.bscDepositAddress ?? s.platformDepositAddress ?? '',
+          usdtTokenContract: s.bscUsdtContract ?? s.usdtTokenContract ?? '0x55d398326f99059fF775485246999027B3197955',
           paymentInstructions: s.paymentInstructions ?? '',
           usdtEntryAmount: s.usdtEntryAmount ?? '',
           usdtLevel1Reward: s.usdtLevel1Reward ?? '',
@@ -720,7 +720,7 @@ function SettingsTab() {
           minQualifiedReferrals: String(s.minQualifiedReferrals ?? 3),
           maxWithdrawalsPerDay: String(s.maxWithdrawalsPerDay ?? 3),
           cryptoPaymentExpiryMinutes: String(s.cryptoPaymentExpiryMinutes ?? 30),
-          cryptoConfirmationRequirement: String(s.cryptoConfirmationRequirement ?? 19),
+          cryptoConfirmationRequirement: String(s.bscConfirmationRequirement ?? s.cryptoConfirmationRequirement ?? 15),
           fxCacheTtlSeconds: String(s.fxCacheTtlSeconds ?? 300),
         });
       })
@@ -737,7 +737,9 @@ function SettingsTab() {
     setSaving(true);
     try {
       const payload = {
+        bscDepositAddress: form.platformDepositAddress.trim() || null,
         platformDepositAddress: form.platformDepositAddress.trim() || null,
+        bscUsdtContract: form.usdtTokenContract.trim(),
         usdtTokenContract: form.usdtTokenContract.trim(),
         paymentInstructions: form.paymentInstructions.trim() || null,
         usdtEntryAmount: form.usdtEntryAmount,
@@ -750,6 +752,7 @@ function SettingsTab() {
         minQualifiedReferrals: parseInt(form.minQualifiedReferrals, 10),
         maxWithdrawalsPerDay: parseInt(form.maxWithdrawalsPerDay, 10),
         cryptoPaymentExpiryMinutes: parseInt(form.cryptoPaymentExpiryMinutes, 10),
+        bscConfirmationRequirement: parseInt(form.cryptoConfirmationRequirement, 10),
         cryptoConfirmationRequirement: parseInt(form.cryptoConfirmationRequirement, 10),
         fxCacheTtlSeconds: parseInt(form.fxCacheTtlSeconds, 10),
       };
@@ -775,9 +778,9 @@ function SettingsTab() {
     <form onSubmit={handleSave} className="space-y-6">
       <div className="card space-y-4">
         <div>
-          <h2 className="font-semibold text-white">Platform Deposit Wallet (USDT TRC20)</h2>
+          <h2 className="font-semibold text-white">Platform Deposit Wallet (USDT BEP20 — BNB Smart Chain)</h2>
           <p className="text-xs text-slate-400 mt-1">
-            Official TRON (TRC20) deposit address displayed to members on the registration payment page.
+            Official BNB Smart Chain (BEP20) deposit address displayed to members on the registration payment page.
           </p>
         </div>
 
@@ -786,13 +789,13 @@ function SettingsTab() {
             <label className="label">Official Platform Deposit Wallet Address</label>
             <input
               className="input font-mono text-xs"
-              placeholder="T... (34-character TRON TRC20 address)"
+              placeholder="0x... (42-character BNB Smart Chain BEP20 address)"
               value={form.platformDepositAddress}
               onChange={(e) => setForm({ ...form, platformDepositAddress: e.target.value })}
             />
           </div>
           <div>
-            <label className="label">USDT TRC20 Token Contract Address</label>
+            <label className="label">USDT BEP20 Token Contract Address (18 decimals)</label>
             <input
               className="input font-mono text-xs"
               value={form.usdtTokenContract}

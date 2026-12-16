@@ -1,5 +1,5 @@
 // Minimal dependency-free QR Code generator (byte mode, ECC level M, versions 1-3 => up to 42 bytes).
-// Enough for a 34-char TRON address. Returns a boolean matrix (true = dark).
+// Supports 42-char BNB Smart Chain (BEP20) 0x addresses cleanly. Returns a boolean matrix (true = dark).
 const VERSIONS = { 1: { data: 16, ec: 10 }, 2: { data: 28, ec: 16 }, 3: { data: 44, ec: 26 } };
 const ALIGN = { 1: [], 2: [6, 18], 3: [6, 22] };
 

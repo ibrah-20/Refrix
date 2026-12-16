@@ -3,7 +3,7 @@ import { Toaster } from 'react-hot-toast';
 
 export const metadata = {
   title: 'Refrix — Earn by Referring',
-  description: 'Join Refrix and earn 2.50 USDT on Level 1 and 1.00 USDT on Level 2 referrals. Paid in USDT (TRON TRC20).',
+  description: 'Join Refrix and earn 2.50 USDT on Level 1 and 1.00 USDT on Level 2 referrals. Paid in USDT (BNB Smart Chain BEP20).',
 };
 
 export default function RootLayout({ children }) {

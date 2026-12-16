@@ -8,7 +8,9 @@ const registrationPaymentRepository = {
       transactionId = null,
       amount,
       currency = 'USDT',
-      network = 'TRC20',
+      network = 'BEP20',
+      chainId = 56,
+      tokenDecimals = 18,
       depositAddress,
       tokenContract,
       txHash,
@@ -19,6 +21,10 @@ const registrationPaymentRepository = {
       evidenceSha256 = null,
       status = 'pending_review',
       verificationMethod = 'manual',
+      verificationChecklist = null,
+      onchainVerificationData = null,
+      reviewedById = null,
+      reviewedAt = null,
       idempotencyKey = null,
       ipAddress = null,
       deviceFingerprint = null,
@@ -26,16 +32,18 @@ const registrationPaymentRepository = {
 
     const sql = id
       ? `INSERT INTO registration_payments (
-          id, user_id, transaction_id, amount, currency, network, deposit_address, token_contract,
+          id, user_id, transaction_id, amount, currency, network, chain_id, token_decimals, deposit_address, token_contract,
           tx_hash, evidence_storage_provider, evidence_path, evidence_mime_type, evidence_size_bytes,
-          evidence_sha256, status, verification_method, idempotency_key, ip_address, device_fingerprint
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+          evidence_sha256, status, verification_method, verification_checklist, onchain_verification_data,
+          reviewed_by_id, reviewed_at, idempotency_key, ip_address, device_fingerprint
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
         RETURNING *`
       : `INSERT INTO registration_payments (
-          user_id, transaction_id, amount, currency, network, deposit_address, token_contract,
+          user_id, transaction_id, amount, currency, network, chain_id, token_decimals, deposit_address, token_contract,
           tx_hash, evidence_storage_provider, evidence_path, evidence_mime_type, evidence_size_bytes,
-          evidence_sha256, status, verification_method, idempotency_key, ip_address, device_fingerprint
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+          evidence_sha256, status, verification_method, verification_checklist, onchain_verification_data,
+          reviewed_by_id, reviewed_at, idempotency_key, ip_address, device_fingerprint
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
         RETURNING *`;
 
     const params = [
@@ -45,6 +53,8 @@ const registrationPaymentRepository = {
       amount,
       currency,
       network,
+      chainId,
+      tokenDecimals,
       depositAddress,
       tokenContract,
       txHash.toLowerCase().trim(),
@@ -55,6 +65,10 @@ const registrationPaymentRepository = {
       evidenceSha256,
       status,
       verificationMethod,
+      verificationChecklist ? JSON.stringify(verificationChecklist) : null,
+      onchainVerificationData ? JSON.stringify(onchainVerificationData) : null,
+      reviewedById,
+      reviewedAt,
       idempotencyKey,
       ipAddress,
       deviceFingerprint,

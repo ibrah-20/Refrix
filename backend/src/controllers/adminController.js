@@ -22,15 +22,23 @@ const { processCommissions } = require('../services/commission');
 const { getKesRate, describe } = require('../services/exchangeRate');
 const { readEvidence } = require('../services/evidenceStorage');
 const {
-  DEFAULT_USDT_TRC20_CONTRACT,
-  DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
-  isValidTronTxHash,
-  getTronExplorerUrl,
+  BSC_CHAIN_ID,
+  BSC_NETWORK,
+  BSC_USDT_DECIMALS,
+  DEFAULT_BSC_USDT_CONTRACT,
+  DEFAULT_BSC_RECEIVING_ADDRESS,
+  isValidBscTxHash,
+  getExplorerUrl,
   validateVerificationChecklist,
-  verifyOnChainIfConfigured,
+  usdtDecimalToWei,
+  verifyBscUsdtTransfer,
+} = require('../services/bscVerification');
+const {
+  verifyOnChainIfConfigured: verifyLegacyTronOnChain,
+  DEFAULT_USDT_TRC20_CONTRACT,
 } = require('../services/tronVerification');
 const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
-const { validateTronAddress } = require('../utils/tronAddress');
+const { validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
 const { getAppUrl } = require('../utils/appUrl');
 const { isValidUuid } = require('../utils/validators');
 
@@ -75,11 +83,13 @@ function adminPaymentView(row, fx) {
     amount: describe(String(row.amount), fx),
     rawAmount: formatUsdt(String(row.amount)),
     currency: row.currency,
-    network: row.network,
+    network: row.network || BSC_NETWORK,
+    chainId: row.chain_id || (row.network === 'TRC20' ? null : BSC_CHAIN_ID),
+    tokenDecimals: row.token_decimals || (row.network === 'TRC20' ? 6 : BSC_USDT_DECIMALS),
     depositAddress: row.deposit_address,
     tokenContract: row.token_contract,
     txHash: row.tx_hash,
-    explorerUrl: getTronExplorerUrl(row.tx_hash),
+    explorerUrl: getExplorerUrl(row.tx_hash, row.network),
     evidenceUrl: `/admin/payments/${row.id}/evidence`,
     evidenceMimeType: row.evidence_mime_type,
     evidenceSizeBytes: row.evidence_size_bytes,
@@ -131,7 +141,7 @@ exports.getDashboardStats = async (req, res) => {
     ] = await Promise.all([
       db.query("SELECT COUNT(*) FROM users WHERE role = 'user'"),
       db.query("SELECT COUNT(*) FROM users WHERE role = 'user' AND is_paid = true"),
-      db.query("SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS gross FROM transactions WHERE type = 'registration' AND status = 'completed' AND rail = 'usdt_trc20'"),
+      db.query("SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS gross FROM transactions WHERE type = 'registration' AND status = 'completed' AND rail IN ('usdt_trc20', 'usdt_bep20')"),
       db.query("SELECT COALESCE(SUM(wt.amount), 0) AS total FROM wallet_transactions wt JOIN referrals r ON r.id = wt.related_commission_id WHERE wt.type = 'referral_reward' AND wt.currency = 'USDT' AND wt.status = 'completed' AND r.level = 1"),
       db.query("SELECT COALESCE(SUM(wt.amount), 0) AS total FROM wallet_transactions wt JOIN referrals r ON r.id = wt.related_commission_id WHERE wt.type = 'referral_reward' AND wt.currency = 'USDT' AND wt.status = 'completed' AND r.level = 2"),
       db.query("SELECT COUNT(*) FROM withdrawals WHERE status IN ('pending', 'approved', 'processing')"),
@@ -183,22 +193,27 @@ exports.getDashboardStats = async (req, res) => {
     const adminReferralCode = adminUser ? (adminUser.referral_code || '') : '';
     const adminReferralLink = adminReferralCode ? `${baseUrl}/auth/register?ref=${adminReferralCode}` : '';
 
-    const recentTransactions = recentTxRes.rows.map((t) => ({
-      id: t.id,
-      _id: t.id,
-      amount: t.rail === 'usdt_trc20' ? D(t.amount) : describe(String(t.amount), null),
-      rail: t.rail,
-      currency: t.rail === 'usdt_trc20' ? 'USDT' : 'KES',
-      type: t.type,
-      status: t.status,
-      txHash: t.tx_hash || null,
-      createdAt: t.created_at,
-      user: {
-        fullName: t.full_name,
-        email: t.email,
-        phone: t.phone,
-      },
-    }));
+    const recentTransactions = recentTxRes.rows.map((t) => {
+      const isUsdt = t.rail === 'usdt_trc20' || t.rail === 'usdt_bep20';
+      return {
+        id: t.id,
+        _id: t.id,
+        amount: isUsdt ? D(t.amount) : describe(String(t.amount), null),
+        rail: t.rail,
+        network: t.network || (t.rail === 'usdt_trc20' ? 'TRC20' : t.rail === 'usdt_bep20' ? 'BEP20' : null),
+        currency: isUsdt ? 'USDT' : 'KES',
+        type: t.type,
+        status: t.status,
+        txHash: t.tx_hash || null,
+        explorerUrl: t.tx_hash ? getExplorerUrl(t.tx_hash, t.network || (t.rail === 'usdt_trc20' ? 'TRC20' : 'BEP20')) : null,
+        createdAt: t.created_at,
+        user: {
+          fullName: t.full_name,
+          email: t.email,
+          phone: t.phone,
+        },
+      };
+    });
 
     res.json({
       success: true,
@@ -305,14 +320,38 @@ exports.verifyRegistrationPaymentOnChain = async (req, res) => {
     }
 
     const settings = await systemSettingsRepository.getSettings();
-    const requiredConfirmations = parseInt(settings.crypto_confirmation_requirement || 19, 10);
+    const isLegacyTrc20 = payment.network === 'TRC20';
 
-    const report = await verifyOnChainIfConfigured(payment.tx_hash, {
-      expectedContract: payment.token_contract || settings.usdt_token_contract || DEFAULT_USDT_TRC20_CONTRACT,
-      expectedRecipient: payment.deposit_address,
-      expectedAmount: String(payment.amount),
-      requiredConfirmations,
-    });
+    let report;
+    if (isLegacyTrc20) {
+      const requiredConfirmations = parseInt(settings.crypto_confirmation_requirement || 19, 10);
+      report = await verifyLegacyTronOnChain(payment.tx_hash, {
+        expectedContract: payment.token_contract || DEFAULT_USDT_TRC20_CONTRACT,
+        expectedRecipient: payment.deposit_address,
+        expectedAmount: String(payment.amount),
+        requiredConfirmations,
+      });
+    } else {
+      const requiredConfirmations = parseInt(
+        settings.bsc_confirmation_requirement || settings.crypto_confirmation_requirement || process.env.BSC_CONFIRMATION_REQUIREMENT || 15,
+        10
+      );
+      report = await verifyBscUsdtTransfer(payment.tx_hash, {
+        expectedContract:
+          payment.token_contract ||
+          settings.bsc_usdt_contract ||
+          process.env.BSC_USDT_CONTRACT_ADDRESS ||
+          DEFAULT_BSC_USDT_CONTRACT,
+        expectedRecipient:
+          payment.deposit_address ||
+          settings.bsc_deposit_address ||
+          process.env.BSC_USDT_RECEIVING_ADDRESS ||
+          DEFAULT_BSC_RECEIVING_ADDRESS,
+        expectedAmount: String(payment.amount),
+        requiredConfirmations,
+        expectedDecimals: payment.token_decimals || BSC_USDT_DECIMALS,
+      });
+    }
 
     if (report.automatedAvailable) {
       await registrationPaymentRepository.saveOnChainVerification(payment.id, report);
@@ -321,7 +360,13 @@ exports.verifyRegistrationPaymentOnChain = async (req, res) => {
     await logAction(
       req.user.id || req.user._id,
       'CHECK_PAYMENT_ONCHAIN',
-      { txHash: payment.tx_hash, automatedAvailable: report.automatedAvailable, verifiedAll: !!report.verifiedAll },
+      {
+        network: payment.network || BSC_NETWORK,
+        txHash: payment.tx_hash,
+        automatedAvailable: report.automatedAvailable,
+        verifiedAll: !!report.verifiedAll,
+        failureCode: report.failureCode || null,
+      },
       req.ip,
       payment.user_id,
       null,
@@ -332,14 +377,14 @@ exports.verifyRegistrationPaymentOnChain = async (req, res) => {
     res.json({ success: true, report });
   } catch (error) {
     logger.error('Admin verifyRegistrationPaymentOnChain error:', error);
-    res.status(500).json({ success: false, message: 'Failed to check TRON transaction.' });
+    res.status(500).json({ success: false, message: 'Failed to check blockchain transaction.' });
   }
 };
 
 exports.approveRegistrationPayment = async (req, res) => {
   try {
     const { paymentId } = req.params;
-    const { verificationChecklist, adminNote } = req.body || {};
+    const { verificationChecklist, adminNote, skipOnchainCheck } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
     // A screenshot alone is never sufficient: admin must explicitly attest all 6 on-chain checks.
@@ -349,8 +394,46 @@ exports.approveRegistrationPayment = async (req, res) => {
         success: false,
         code: 'CHECKLIST_INCOMPLETE',
         missing: checklistValidation.missing,
-        message: 'All 6 TRON blockchain verification checks must be confirmed before approving a payment.',
+        message: 'All 6 blockchain verification checks must be confirmed before approving a payment.',
       });
+    }
+
+    // Run live BSC RPC verification before acquiring DB locks (when enabled and payment is BEP20).
+    let onchainReport = null;
+    const settings = await systemSettingsRepository.getSettings();
+    const requiredConfirmations = parseInt(
+      settings.bsc_confirmation_requirement || settings.crypto_confirmation_requirement || process.env.BSC_CONFIRMATION_REQUIREMENT || 15,
+      10
+    );
+
+    if (process.env.BSC_AUTO_VERIFY_ENABLED !== 'false' && skipOnchainCheck !== true) {
+      const precheckPayment = await registrationPaymentRepository.findById(paymentId);
+      if (precheckPayment && precheckPayment.network !== 'TRC20') {
+        onchainReport = await verifyBscUsdtTransfer(precheckPayment.tx_hash, {
+          expectedContract:
+            precheckPayment.token_contract ||
+            settings.bsc_usdt_contract ||
+            process.env.BSC_USDT_CONTRACT_ADDRESS ||
+            DEFAULT_BSC_USDT_CONTRACT,
+          expectedRecipient:
+            precheckPayment.deposit_address ||
+            settings.bsc_deposit_address ||
+            process.env.BSC_USDT_RECEIVING_ADDRESS ||
+            DEFAULT_BSC_RECEIVING_ADDRESS,
+          expectedAmount: String(precheckPayment.amount),
+          requiredConfirmations,
+          expectedDecimals: precheckPayment.token_decimals || BSC_USDT_DECIMALS,
+        });
+
+        if (onchainReport.automatedAvailable && !onchainReport.verifiedAll) {
+          return res.status(400).json({
+            success: false,
+            code: onchainReport.failureCode || 'ONCHAIN_VERIFICATION_FAILED',
+            message: onchainReport.message || 'Transaction failed BNB Smart Chain verification checks.',
+            report: onchainReport,
+          });
+        }
+      }
     }
 
     const result = await db.withTransaction(async (client) => {
@@ -373,20 +456,32 @@ exports.approveRegistrationPayment = async (req, res) => {
         throw Object.assign(new Error('USER_ALREADY_ACTIVE'), { status: 400, userMessage: 'User account is already active.' });
       }
 
+      const paymentNetwork = payment.network || BSC_NETWORK;
+      const paymentDecimals = payment.token_decimals || (paymentNetwork === 'TRC20' ? 6 : BSC_USDT_DECIMALS);
+      const rawAmountWei = paymentNetwork === 'BEP20'
+        ? usdtDecimalToWei(String(payment.amount), paymentDecimals).toString()
+        : null;
+
       // Ensure TXID has not been previously credited (atomic idempotency guard)
       const transferInsert = await cryptoPaymentRepository.createTransfer(
         {
           sessionId: null,
           txHash: payment.tx_hash.toLowerCase(),
-          fromAddress: null,
+          network: paymentNetwork,
+          chainId: payment.chain_id || (paymentNetwork === 'TRC20' ? null : BSC_CHAIN_ID),
+          fromAddress: onchainReport?.observed?.from || null,
           toAddress: payment.deposit_address,
           tokenContract: payment.token_contract,
           amount: String(payment.amount),
-          confirmations: 19,
+          rawAmountWei,
+          tokenDecimals: paymentDecimals,
+          confirmations: onchainReport?.confirmations || requiredConfirmations,
+          blockNumber: onchainReport?.observed?.blockNumber || null,
           rawPayload: {
             registrationPaymentId: payment.id,
             verifiedByAdminId: adminId,
             checklist: verificationChecklist,
+            onchainReport: onchainReport || null,
           },
           matchedAt: new Date(),
         },
@@ -409,6 +504,10 @@ exports.approveRegistrationPayment = async (req, res) => {
         });
       }
 
+      const verificationMethod = onchainReport && onchainReport.automatedAvailable && onchainReport.verifiedAll
+        ? 'automated_bsc'
+        : 'manual';
+
       const updatedPayment = await registrationPaymentRepository.updateReview(
         payment.id,
         {
@@ -416,10 +515,14 @@ exports.approveRegistrationPayment = async (req, res) => {
           reviewedById: adminId,
           verificationChecklist,
           adminNote: typeof adminNote === 'string' && adminNote.trim() ? adminNote.trim() : null,
-          verificationMethod: 'manual',
+          verificationMethod,
         },
         client
       );
+
+      if (onchainReport && onchainReport.automatedAvailable) {
+        await registrationPaymentRepository.saveOnChainVerification(payment.id, onchainReport, client);
+      }
 
       if (payment.transaction_id) {
         await transactionRepository.updateStatus(
@@ -431,6 +534,7 @@ exports.approveRegistrationPayment = async (req, res) => {
               registrationPaymentId: payment.id,
               verifiedByAdminId: adminId,
               verificationChecklist,
+              onchainReport: onchainReport || null,
             },
           },
           client
@@ -442,9 +546,12 @@ exports.approveRegistrationPayment = async (req, res) => {
             type: 'registration',
             amount: String(payment.amount),
             status: 'completed',
-            rail: 'usdt_trc20',
+            rail: paymentNetwork === 'TRC20' ? 'usdt_trc20' : 'usdt_bep20',
+            network: paymentNetwork,
+            tokenContract: payment.token_contract,
+            chainId: payment.chain_id || (paymentNetwork === 'TRC20' ? null : BSC_CHAIN_ID),
             txHash: payment.tx_hash,
-            description: `Verified USDT (TRC20) registration fee - TXID ${payment.tx_hash}`,
+            description: `Verified USDT (${paymentNetwork}) registration fee - TXID ${payment.tx_hash}`,
           },
           client
         );
@@ -465,11 +572,12 @@ exports.approveRegistrationPayment = async (req, res) => {
           userId: lockedUser.id,
           type: 'payment_success',
           title: 'Account Activated!',
-          message: `Your registration payment of ${formatUsdt(String(payment.amount))} USDT (TRC20) has been verified. Your referral code is ${activatedUser.referral_code}.`,
+          message: `Your registration payment of ${formatUsdt(String(payment.amount))} USDT (${paymentNetwork}) has been verified. Your referral code is ${activatedUser.referral_code}.`,
           metadata: {
             paymentId: payment.id,
             txHash: payment.tx_hash,
             referralCode: activatedUser.referral_code,
+            network: paymentNetwork,
           },
         },
         client
@@ -875,34 +983,41 @@ exports.getWithdrawals = async (req, res) => {
       }
     }
 
-    const withdrawals = withdrawalsRes.rows.map((w) => ({
-      id: w.id,
-      _id: w.id,
-      amount: describe(String(w.amount), w.currency === 'USDT' ? fxW : null),
-      currency: w.currency,
-      rail: w.rail,
-      payoutAddress: w.payout_address_snapshot || null,
-      networkFee: w.network_fee !== null ? describe(String(w.network_fee), fxW) : null,
-      txHash: w.tx_hash || null,
-      explorerUrl: w.tx_hash ? getTronExplorerUrl(w.tx_hash) : null,
-      phoneNumber: w.phone_number,
-      status: w.status,
-      adminNote: w.admin_note || null,
-      rejectionReason: w.rejection_reason || null,
-      approvedAt: w.approved_at || null,
-      processingAt: w.processing_at || null,
-      paidAt: w.paid_at || null,
-      rejectedAt: w.rejected_at || null,
-      processedAt: w.processed_at || null,
-      createdAt: w.created_at,
-      user: {
-        id: w.user_id,
-        fullName: w.full_name,
-        email: w.email,
-        phone: w.phone,
-        walletBalance: describe(String(w.wallet_balance), fxW),
-      },
-    }));
+    const withdrawals = withdrawalsRes.rows.map((w) => {
+      const resolvedNetwork = w.network || (w.rail === 'usdt_trc20' ? 'TRC20' : w.rail === 'usdt_bep20' ? 'BEP20' : null);
+      return {
+        id: w.id,
+        _id: w.id,
+        amount: describe(String(w.amount), w.currency === 'USDT' ? fxW : null),
+        currency: w.currency,
+        rail: w.rail,
+        network: resolvedNetwork,
+        chainId: w.chain_id || null,
+        tokenContract: w.token_contract || null,
+        payoutAddress: w.payout_address_snapshot || null,
+        networkFee: w.network_fee !== null ? describe(String(w.network_fee), fxW) : null,
+        txHash: w.tx_hash || null,
+        explorerUrl: w.tx_hash ? getExplorerUrl(w.tx_hash, resolvedNetwork) : null,
+        onchainVerificationData: w.onchain_verification_data || null,
+        phoneNumber: w.phone_number,
+        status: w.status,
+        adminNote: w.admin_note || null,
+        rejectionReason: w.rejection_reason || null,
+        approvedAt: w.approved_at || null,
+        processingAt: w.processing_at || null,
+        paidAt: w.paid_at || null,
+        rejectedAt: w.rejected_at || null,
+        processedAt: w.processed_at || null,
+        createdAt: w.created_at,
+        user: {
+          id: w.user_id,
+          fullName: w.full_name,
+          email: w.email,
+          phone: w.phone,
+          walletBalance: describe(String(w.wallet_balance), fxW),
+        },
+      };
+    });
 
     res.json({
       success: true,
@@ -1007,8 +1122,8 @@ exports.markWithdrawalProcessing = async (req, res) => {
           userId: withdrawal.user_id,
           type: 'withdrawal_processing',
           title: 'Withdrawal Processing',
-          message: `Your withdrawal of ${formatUsdt(String(withdrawal.amount))} ${withdrawal.currency} is now being processed on TRON (TRC20).`,
-          metadata: { withdrawalId, amount: String(withdrawal.amount) },
+          message: `Your withdrawal of ${formatUsdt(String(withdrawal.amount))} ${withdrawal.currency} is now being processed on BNB Smart Chain (BEP20).`,
+          metadata: { withdrawalId, amount: String(withdrawal.amount), network: withdrawal.network || BSC_NETWORK },
         },
         client
       );
@@ -1044,30 +1159,130 @@ exports.markWithdrawalProcessing = async (req, res) => {
   }
 };
 
-// Record payout TXID and mark withdrawal as Paid (approved or processing -> paid)
+// Verify outgoing BEP20 withdrawal payout transaction on BNB Smart Chain
+exports.verifyWithdrawalPayoutOnChain = async (req, res) => {
+  try {
+    const withdrawal = await withdrawalRepository.findById(req.params.withdrawalId);
+    if (!withdrawal) {
+      return res.status(404).json({ success: false, message: 'Withdrawal not found.' });
+    }
+
+    const rawTxHash = (req.body && req.body.txHash) || withdrawal.tx_hash;
+    const txCheck = isValidBscTxHash(rawTxHash);
+    if (!txCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_TXID',
+        message: 'Enter a valid 66-character BNB Smart Chain transaction hash starting with 0x.',
+      });
+    }
+
+    const settings = await systemSettingsRepository.getSettings();
+    const feeMicro = withdrawal.network_fee !== null && withdrawal.network_fee !== undefined
+      ? parseUsdt(String(withdrawal.network_fee))
+      : 0n;
+    const expectedNetMicro = parseUsdt(String(withdrawal.amount)) - feeMicro;
+    const requiredConfirmations = parseInt(
+      (req.body && req.body.requiredConfirmations) || process.env.BSC_WITHDRAWAL_CONFIRMATION_REQUIREMENT || 1,
+      10
+    );
+
+    const report = await verifyBscUsdtTransfer(txCheck.normalized, {
+      expectedContract:
+        withdrawal.token_contract ||
+        settings.bsc_usdt_contract ||
+        process.env.BSC_USDT_CONTRACT_ADDRESS ||
+        DEFAULT_BSC_USDT_CONTRACT,
+      expectedRecipient: withdrawal.payout_address_snapshot,
+      expectedAmount: toUsdtString(expectedNetMicro),
+      requiredConfirmations,
+      expectedDecimals: BSC_USDT_DECIMALS,
+    });
+
+    await logAction(
+      req.user.id || req.user._id,
+      'CHECK_WITHDRAWAL_ONCHAIN',
+      {
+        txHash: txCheck.normalized,
+        payoutAddress: withdrawal.payout_address_snapshot,
+        expectedNetAmount: toUsdtString(expectedNetMicro),
+        automatedAvailable: report.automatedAvailable,
+        verifiedAll: !!report.verifiedAll,
+        failureCode: report.failureCode || null,
+      },
+      req.ip,
+      withdrawal.user_id,
+      withdrawal.id
+    );
+
+    res.json({ success: true, report });
+  } catch (error) {
+    logger.error('Admin verifyWithdrawalPayoutOnChain error:', error);
+    res.status(500).json({ success: false, message: 'Failed to verify payout transaction on BNB Smart Chain.' });
+  }
+};
+
+// Record payout TXID, verify outgoing BEP20 transfer, and mark withdrawal as Paid (approved or processing -> paid)
 exports.markWithdrawalPaid = async (req, res) => {
   try {
     const { withdrawalId } = req.params;
-    const { txHash, paymentConfirmed, adminNote } = req.body || {};
+    const { txHash, paymentConfirmed, adminNote, skipOnchainCheck } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
     if (paymentConfirmed !== true) {
       return res.status(400).json({
         success: false,
         code: 'PAYMENT_CONFIRMATION_REQUIRED',
-        message: 'Confirm that the USDT (TRC20) payout has actually been sent before marking as paid.',
+        message: 'Confirm that the USDT (BEP20) payout has actually been sent before marking as paid.',
       });
     }
 
-    const txCheck = isValidTronTxHash(txHash);
+    const txCheck = isValidBscTxHash(txHash);
     if (!txCheck.valid) {
       return res.status(400).json({
         success: false,
         code: 'INVALID_TXID',
-        message: 'A valid 64-hex-character TRON payout transaction hash (txHash) is required.',
+        message: 'A valid 66-character BNB Smart Chain (BEP20) payout transaction hash starting with 0x is required.',
       });
     }
     const cleanTxHash = txCheck.normalized;
+
+    // Pre-check outgoing BEP20 payout on BNB Smart Chain before acquiring row locks
+    let payoutReport = null;
+    if (
+      process.env.BSC_VERIFY_WITHDRAWALS !== 'false' &&
+      process.env.BSC_AUTO_VERIFY_ENABLED !== 'false' &&
+      skipOnchainCheck !== true
+    ) {
+      const existingWithdrawal = await withdrawalRepository.findById(withdrawalId);
+      if (existingWithdrawal) {
+        const settings = await systemSettingsRepository.getSettings();
+        const feeMicro = existingWithdrawal.network_fee !== null && existingWithdrawal.network_fee !== undefined
+          ? parseUsdt(String(existingWithdrawal.network_fee))
+          : 0n;
+        const expectedNetMicro = parseUsdt(String(existingWithdrawal.amount)) - feeMicro;
+        payoutReport = await verifyBscUsdtTransfer(cleanTxHash, {
+          expectedContract:
+            existingWithdrawal.token_contract ||
+            settings.bsc_usdt_contract ||
+            process.env.BSC_USDT_CONTRACT_ADDRESS ||
+            DEFAULT_BSC_USDT_CONTRACT,
+          expectedRecipient: existingWithdrawal.payout_address_snapshot,
+          expectedAmount: toUsdtString(expectedNetMicro),
+          requiredConfirmations: parseInt(process.env.BSC_WITHDRAWAL_CONFIRMATION_REQUIREMENT || 1, 10),
+          expectedDecimals: BSC_USDT_DECIMALS,
+        });
+
+        if (payoutReport.automatedAvailable && !payoutReport.verifiedAll) {
+          return res.status(400).json({
+            success: false,
+            code: payoutReport.failureCode || 'PAYOUT_VERIFICATION_FAILED',
+            message: payoutReport.message || 'Outgoing BEP20 payout failed BNB Smart Chain verification.',
+            report: payoutReport,
+          });
+        }
+      }
+    }
 
     const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
@@ -1090,7 +1305,8 @@ exports.markWithdrawalPaid = async (req, res) => {
         typeof adminNote === 'string' && adminNote.trim() ? adminNote.trim() : null,
         null,
         client,
-        cleanTxHash
+        cleanTxHash,
+        payoutReport
       );
 
       // Update user's lifetime total_withdrawn (exact string)
@@ -1103,17 +1319,21 @@ exports.markWithdrawalPaid = async (req, res) => {
         [withdrawalId]
       );
 
+      const wdNetwork = withdrawal.network || BSC_NETWORK;
+      const explorerUrl = getExplorerUrl(cleanTxHash, wdNetwork);
+
       await notificationRepository.create(
         {
           userId: withdrawal.user_id,
           type: 'withdrawal_paid',
           title: 'Withdrawal Paid',
-          message: `Your withdrawal of ${formatUsdt(String(withdrawal.amount))} ${withdrawal.currency} has been paid. TXID: ${cleanTxHash}`,
+          message: `Your withdrawal of ${formatUsdt(String(withdrawal.amount))} ${withdrawal.currency} (${wdNetwork}) has been paid. TXID: ${cleanTxHash}`,
           metadata: {
             withdrawalId,
             amount: String(withdrawal.amount),
             txHash: cleanTxHash,
-            explorerUrl: getTronExplorerUrl(cleanTxHash),
+            network: wdNetwork,
+            explorerUrl,
           },
         },
         client
@@ -1122,7 +1342,13 @@ exports.markWithdrawalPaid = async (req, res) => {
       await logAction(
         adminId,
         'MARK_WITHDRAWAL_PAID',
-        { amount: String(withdrawal.amount), txHash: cleanTxHash, adminNote: adminNote || null },
+        {
+          amount: String(withdrawal.amount),
+          txHash: cleanTxHash,
+          network: wdNetwork,
+          onchainVerified: !!(payoutReport && payoutReport.verifiedAll),
+          adminNote: adminNote || null,
+        },
         req.ip,
         withdrawal.user_id,
         withdrawalId,
@@ -1309,24 +1535,31 @@ exports.getTransactions = async (req, res) => {
     );
 
     const fxT = await getKesRate();
-    const transactions = txRes.rows.map((t) => ({
-      id: t.id,
-      _id: t.id,
-      amount: describe(String(t.amount), t.rail === 'usdt_trc20' ? fxT : null),
-      currency: t.rail === 'usdt_trc20' ? 'USDT' : 'KES',
-      rail: t.rail,
-      type: t.type,
-      status: t.status,
-      txHash: t.tx_hash || null,
-      description: t.description,
-      createdAt: t.created_at,
-      user: {
-        id: t.user_id,
-        fullName: t.full_name,
-        email: t.email,
-        phone: t.phone,
-      },
-    }));
+    const transactions = txRes.rows.map((t) => {
+      const isUsdt = t.rail === 'usdt_trc20' || t.rail === 'usdt_bep20';
+      const network = t.network || (t.rail === 'usdt_trc20' ? 'TRC20' : t.rail === 'usdt_bep20' ? 'BEP20' : null);
+      return {
+        id: t.id,
+        _id: t.id,
+        amount: describe(String(t.amount), isUsdt ? fxT : null),
+        currency: isUsdt ? 'USDT' : 'KES',
+        rail: t.rail,
+        network,
+        tokenContract: t.token_contract || null,
+        type: t.type,
+        status: t.status,
+        txHash: t.tx_hash || null,
+        explorerUrl: t.tx_hash ? getExplorerUrl(t.tx_hash, network) : null,
+        description: t.description,
+        createdAt: t.created_at,
+        user: {
+          id: t.user_id,
+          fullName: t.full_name,
+          email: t.email,
+          phone: t.phone,
+        },
+      };
+    });
 
     res.json({ success: true, transactions, total });
   } catch (error) {
@@ -1470,9 +1703,26 @@ exports.updateFraudFlagStatus = async (req, res) => {
 
 function formatAdminSettings(s, fx) {
   const fmtOpt = (v) => (v === null || v === undefined ? null : formatUsdt(String(v)));
+  const bscDeposit =
+    s.bsc_deposit_address ||
+    process.env.BSC_USDT_RECEIVING_ADDRESS ||
+    (s.platform_deposit_address && validateBscAddress(s.platform_deposit_address).valid
+      ? s.platform_deposit_address
+      : null) ||
+    DEFAULT_BSC_RECEIVING_ADDRESS;
+  const bscContract =
+    s.bsc_usdt_contract ||
+    process.env.BSC_USDT_CONTRACT_ADDRESS ||
+    (s.usdt_token_contract && validateBscAddress(s.usdt_token_contract).valid
+      ? s.usdt_token_contract
+      : null) ||
+    DEFAULT_BSC_USDT_CONTRACT;
+  const bscConfirmations = parseInt(s.bsc_confirmation_requirement || s.crypto_confirmation_requirement || 15, 10);
+
   return {
     accountingCurrency: s.accounting_currency || 'USDT',
     displayCurrency: s.display_currency || 'KES',
+    activeNetwork: s.active_network || BSC_NETWORK,
     usdtEntryAmount: fmtOpt(s.usdt_entry_amount),
     usdtLevel1Reward: fmtOpt(s.usdt_level1_reward),
     usdtLevel2Reward: fmtOpt(s.usdt_level2_reward),
@@ -1480,18 +1730,18 @@ function formatAdminSettings(s, fx) {
     usdtWithdrawalFee: fmtOpt(s.usdt_withdrawal_fee),
     usdtMinWithdrawalBalance: fmtOpt(s.usdt_min_withdrawal_balance),
     usdtMaxDailyWithdrawal: fmtOpt(s.usdt_max_daily_withdrawal),
-    platformDepositAddress:
-      s.platform_deposit_address ||
-      process.env.CRYPTO_DEPOSIT_ADDRESS ||
-      DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
-    usdtTokenContract: s.usdt_token_contract || process.env.USDT_TRON_CONTRACT_ADDRESS || DEFAULT_USDT_TRC20_CONTRACT,
+    bscDepositAddress: bscDeposit,
+    platformDepositAddress: bscDeposit,
+    bscUsdtContract: bscContract,
+    usdtTokenContract: bscContract,
     paymentInstructions: s.payment_instructions || null,
     maxRewardLevel: parseInt(s.max_reward_level, 10),
     minQualifiedReferrals: parseInt(s.min_qualified_referrals, 10),
     maxWithdrawalsPerDay: parseInt(s.max_withdrawals_per_day, 10),
     withdrawalCooldownMinutes: parseInt(s.withdrawal_cooldown_minutes, 10),
     cryptoPaymentExpiryMinutes: parseInt(s.crypto_payment_expiry_minutes || 30, 10),
-    cryptoConfirmationRequirement: parseInt(s.crypto_confirmation_requirement || 19, 10),
+    bscConfirmationRequirement: bscConfirmations,
+    cryptoConfirmationRequirement: bscConfirmations,
     fxCacheTtlSeconds: parseInt(s.fx_cache_ttl_seconds || 300, 10),
     fxMaxStaleSeconds: parseInt(s.fx_max_stale_seconds || 86400, 10),
     fxRateKesPerUsdt: s.fx_rate_kes_per_usdt !== null && s.fx_rate_kes_per_usdt !== undefined ? String(s.fx_rate_kes_per_usdt) : null,
@@ -1568,29 +1818,54 @@ exports.updateSettings = async (req, res) => {
       parseIntField('withdrawalCooldownMinutes', 0, 43200);
       parseIntField('cryptoPaymentExpiryMinutes', 5, 1440);
       parseIntField('cryptoConfirmationRequirement', 1, 500);
+      parseIntField('bscConfirmationRequirement', 1, 500);
+      if (has('bscConfirmationRequirement') && !has('cryptoConfirmationRequirement')) {
+        update.cryptoConfirmationRequirement = update.bscConfirmationRequirement;
+      }
       parseIntField('fxCacheTtlSeconds', 30, 86400);
       parseIntField('fxMaxStaleSeconds', 60, 604800);
 
-      if (has('usdtTokenContract')) {
-        const contract = typeof body.usdtTokenContract === 'string' ? body.usdtTokenContract.trim() : '';
-        const chk = validateTronAddress(contract);
-        if (!chk.valid) throw new Error(`Invalid USDT TRC20 contract address: ${chk.reason}`);
-        update.usdtTokenContract = contract;
+      const rawContractInput = has('bscUsdtContract')
+        ? body.bscUsdtContract
+        : has('usdtTokenContract')
+        ? body.usdtTokenContract
+        : undefined;
+      if (rawContractInput !== undefined) {
+        const contract = typeof rawContractInput === 'string' ? rawContractInput.trim() : '';
+        const chk = validateBscAddress(contract);
+        if (!chk.valid) throw new Error(`Invalid USDT BEP20 contract address: ${chk.reason}`);
+        update.bscUsdtContract = chk.normalized;
+        update.usdtTokenContract = chk.normalized;
       }
 
-      if (has('platformDepositAddress')) {
-        const addr = body.platformDepositAddress === null ? '' : String(body.platformDepositAddress).trim();
+      const rawDepositInput = has('bscDepositAddress')
+        ? body.bscDepositAddress
+        : has('platformDepositAddress')
+        ? body.platformDepositAddress
+        : undefined;
+      if (rawDepositInput !== undefined) {
+        const addr = rawDepositInput === null ? '' : String(rawDepositInput).trim();
         if (!addr) {
+          update.bscDepositAddress = null;
           update.platformDepositAddress = null;
         } else {
-          const chk = validateTronAddress(addr);
-          if (!chk.valid) throw new Error(`Invalid platform TRON deposit address: ${chk.reason}`);
-          const contractToCompare = update.usdtTokenContract || DEFAULT_USDT_TRC20_CONTRACT;
-          if (addr === contractToCompare || addr === DEFAULT_USDT_TRC20_CONTRACT) {
+          const chk = validateBscAddress(addr);
+          if (!chk.valid) throw new Error(`Invalid BNB Smart Chain (BEP20) deposit address: ${chk.reason}`);
+          const contractToCompare = update.bscUsdtContract || DEFAULT_BSC_USDT_CONTRACT;
+          if (isSameBscAddress(chk.normalized, contractToCompare) || isSameBscAddress(chk.normalized, DEFAULT_BSC_USDT_CONTRACT)) {
             throw new Error('Platform deposit address cannot be the USDT token contract address.');
           }
-          update.platformDepositAddress = addr;
+          update.bscDepositAddress = chk.normalized;
+          update.platformDepositAddress = chk.normalized;
         }
+      }
+
+      if (has('activeNetwork')) {
+        const net = String(body.activeNetwork || '').trim().toUpperCase();
+        if (net !== 'BEP20') {
+          throw new Error('Only BEP20 (BNB Smart Chain) is active for deposits and withdrawals.');
+        }
+        update.activeNetwork = 'BEP20';
       }
 
       if (has('paymentInstructions')) {

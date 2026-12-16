@@ -1,6 +1,8 @@
-# Refrix — USDT (TRC20) Referral Earnings Platform
+# Refrix — USDT (BEP20 / BNB Smart Chain) Referral Earnings Platform
 
-A full-stack referral-earnings platform built for the Kenyan market. Refrix uses **USDT on TRON (TRC20)** as its sole payment, commission, accounting, and withdrawal currency, while showing approximate **KES** equivalents in the UI using a server-side exchange-rate service.
+A full-stack referral-earnings platform. Refrix uses **USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20)** as its active payment, commission, accounting, and withdrawal currency, while showing approximate **KES** equivalents in the UI using a server-side exchange-rate service.
+
+> **Important BNB Gas Note:** Outgoing BEP20 USDT withdrawals are sent manually by the company from Trust Wallet and verified on BNB Smart Chain (`bscscan.com`) before marking as paid. The company Trust Wallet must hold a small **BNB** balance to pay network gas fees for outgoing BEP20 transfers.
 
 ---
 
@@ -11,7 +13,7 @@ A full-stack referral-earnings platform built for the Kenyan market. Refrix uses
 | Frontend | Next.js 14 (App Router), Tailwind CSS, Zustand, Axios |
 | Backend | Node.js, Express.js |
 | Database | Supabase PostgreSQL via raw `pg` (`db.withTransaction()`, `SELECT ... FOR UPDATE`) |
-| Payments & Accounting | USDT on TRON (TRC20) only |
+| Payments & Accounting | USDT (BEP20 — BNB Smart Chain, Chain ID 56, 18 decimals) |
 | Display FX Rate | Configurable server-side KES/USDT provider (`services/exchangeRate.js`) |
 | Auth | JWT + bcrypt |
 
@@ -27,10 +29,10 @@ A full-stack referral-earnings platform built for the Kenyan market. Refrix uses
 | Level 1 Referral Bonus (Direct) | **2.50 USDT** | Credited atomically after verified registration payment (`usdt_level1_reward`) |
 | Level 2 Referral Bonus (Indirect) | **1.00 USDT** | Credited atomically after verified registration payment (`usdt_level2_reward`) |
 | Max Commission Depth | 2 levels | No Level 3 rewards |
-| Minimum Withdrawal | Configurable (`usdt_min_withdrawal`) | Starts `NULL` until approved by the owner; user withdrawals stay blocked until set |
-| Payout Address | User's TRON (`TRC20`) address | Stored separately from platform deposit addresses (`users.payout_address`) |
+| Minimum Withdrawal | **15.00 USDT** (`usdt_min_withdrawal`) | Enforced floor of 15.00 USDT on BEP20 withdrawals |
+| Payout Address | User's BNB Smart Chain (`BEP20` `0x...`) address | Stored separately from platform deposit addresses (`users.payout_address`) |
 
-> **Legacy Data Policy:** Historical KES rows from the previous payment rail remain untouched in PostgreSQL for audit and accounting. They are never deleted, rewritten, or converted, and new USDT logic does not build on them.
+> **Legacy Data Policy:** Historical KES and TRON (TRC20) rows remain untouched in PostgreSQL for audit and accounting. They are never deleted or rewritten, and historical explorer links resolve to TronScan when `network = 'TRC20'`.
 
 ---
 
@@ -44,15 +46,18 @@ Refrix/
 │   │   │   ├── schema.sql
 │   │   │   └── migrations/
 │   │   │       ├── 002_crypto_usdt_trc20.sql
-│   │   │       └── 003_usdt_financial_settings.sql
+│   │   │       ├── 003_usdt_financial_settings.sql
+│   │   │       ├── 004_payment_verification_and_withdrawals.sql
+│   │   │       ├── 005_account_security_email_support.sql
+│   │   │       └── 006_migrate_trc20_to_bep20.sql
 │   │   ├── controllers/    # Auth, payments, wallet, referrals, withdrawals, admin, notifications
 │   │   ├── db/             # PostgreSQL pool & withTransaction() helper
 │   │   ├── middleware/     # JWT protect/restrictTo, error handler
 │   │   ├── repositories/   # Raw pg repositories (accepting optional dbClient)
 │   │   ├── routes/         # Express routers
 │   │   ├── scripts/        # Schema/migration runners & offline verification scripts
-│   │   ├── services/       # accounting, commission, exchangeRate, paymentSettlement, pricing, usdtTrc20
-│   │   └── utils/          # money (BigInt micro-USDT), tronAddress (base58check), seedAdmin, logger
+│   │   ├── services/       # accounting, bscVerification, commission, emailService, exchangeRate, paymentSettlement, pricing
+│   │   └── utils/          # money (BigInt micro-USDT), bscAddress (EIP-55), keccak256, seedAdmin, logger
 │   ├── .env.example
 │   └── package.json
 ├── frontend/
@@ -83,7 +88,7 @@ Base schema is in [schema.sql](backend/src/config/schema.sql), followed by two a
    node src/scripts/applyCryptoMigration.js 003_usdt_financial_settings.sql
    ```
 
-Both migration files can also be pasted directly into the Supabase SQL Editor.
+4. **Migration 004–006** (`006_migrate_trc20_to_bep20.sql` migrates active deposits/withdrawals to BNB Smart Chain BEP20 while preserving historical TRC20 data; paste directly into the Supabase SQL Editor or run via `node src/scripts/applyCryptoMigration.js 006_migrate_trc20_to_bep20.sql`).
 
 ---
 
@@ -91,17 +96,19 @@ Both migration files can also be pasted directly into the Supabase SQL Editor.
 
 See [backend/.env.example](backend/.env.example) for the complete list:
 
-- **Safety switches (defaults — do not flip until a real provider is wired and tested):**
-  - `PAYMENTS_MODE=demo`
-  - `WITHDRAWALS_ENABLED=false`
-- **Database & Auth:** `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`
-- **TRON / USDT Provider (required outside `demo` mode):**
-  - `TRON_PROVIDER`
-  - `TRON_PROVIDER_API_KEY`
-  - `CRYPTO_DEPOSIT_ADDRESS`
-  - `CRYPTO_WEBHOOK_SECRET`
-  - `USDT_TRON_CONTRACT_ADDRESS`
-  - `CRYPTO_CONFIRMATION_REQUIREMENT=19`
+- **Safety switches:**
+  - `PAYMENTS_MODE=manual`
+  - `WITHDRAWALS_ENABLED=true`
+- **Database, Auth & Email:** `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `RESEND_API_KEY`, `EMAIL_FROM`, `COMPANY_EMAIL=refrixworld@gmail.com`
+- **BNB Smart Chain (BEP20) Configuration:**
+  - `BSC_USDT_RECEIVING_ADDRESS=0xc118DF41d3091CE5080D9824A00CE93F10d7f9D9`
+  - `BSC_USDT_CONTRACT_ADDRESS=0x55d398326f99059fF775485246999027B3197955`
+  - `BSC_RPC_URL=https://bsc-dataseed.bnbchain.org`
+  - `BSC_EXPLORER_BASE_URL=https://bscscan.com/tx`
+  - `BSC_CONFIRMATION_REQUIREMENT=15`
+  - `BSC_AUTO_VERIFY_ENABLED=true`
+  - `BSC_AUTO_ACTIVATE_ON_VERIFIED=false`
+  - `BSC_VERIFY_WITHDRAWALS=true`
 - **Server-side KES Display Rate (display only):**
   - `FX_RATE_URL`, `FX_RATE_JSON_PATH` (default `rates.KES`), `FX_RATE_INVERT`, `FX_RATE_API_KEY`, `FX_RATE_API_KEY_HEADER`, `FX_RATE_SOURCE_LABEL`, `FX_RATE_MIN`, `FX_RATE_MAX`, `FX_MAX_DEVIATION_PCT`
   - `DEMO_USDT_KES_RATE` (used only in `demo` mode when `FX_RATE_URL` is unset; clearly labeled as a demo static rate)
@@ -117,8 +124,7 @@ See [backend/.env.example](backend/.env.example) for the complete list:
    npm install
    npm run dev
    ```
-   - In `PAYMENTS_MODE=demo`, `POST /api/payments/crypto/initiate` creates a simulated session with a well-formed fake TRON address and auto-confirms after ~15 seconds when polled via `GET /api/payments/crypto/status/:reference`.
-   - Simulated sessions are labeled `SIMULATED` in both API responses and UI banners and never represent real funds.
+   - `cd backend && npm test` runs all offline verification suites including `testBscBep20Migration.js`.
 
 2. **Frontend:**
    ```bash
@@ -146,7 +152,7 @@ See [backend/.env.example](backend/.env.example) for the complete list:
 | POST | `/api/auth/register` | Register user + create pending L1/L2 referrals |
 | POST | `/api/auth/login` | Authenticate and return JWT + `payoutAddress` |
 | GET | `/api/auth/me` | Current user profile |
-| POST | `/api/auth/payout-address` | Validate & save user's TRON (TRC20) payout address (audit-logged) |
+| POST | `/api/auth/payout-address` | Validate & save user's BNB Smart Chain (`BEP20`) payout address (audit-logged) |
 
 ### Payments & Wallet (`/api/payments`, `/api/wallet`)
 | Method | Endpoint | Description |
@@ -161,21 +167,22 @@ See [backend/.env.example](backend/.env.example) for the complete list:
 ### Withdrawals & Admin (`/api/withdrawals`, `/api/admin`)
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/withdrawals/request` | Submit pending USDT TRC20 withdrawal (requires payout address & configured `usdt_min_withdrawal`) |
+| POST | `/api/withdrawals/request` | Submit pending USDT BEP20 withdrawal (requires BEP20 payout address & min 15.00 USDT) |
 | GET | `/api/withdrawals/my-withdrawals` | User withdrawal history |
 | GET | `/api/admin/dashboard` | USDT company revenue accounting (`collected - commissions paid`), admin referral wallet, dual-fund totals |
-| GET / PATCH | `/api/admin/settings` | View/update USDT fee, L1/L2 rewards, withdrawal limits, and crypto/FX parameters |
-| PATCH | `/api/admin/withdrawals/:id/approve` | Mark pending withdrawal approved with a 64-hex TRON `txHash` |
+| GET / PATCH | `/api/admin/settings` | View/update USDT fee, L1/L2 rewards, withdrawal limits, and BSC/FX parameters |
+| POST | `/api/admin/payments/:id/verify-onchain` | Live BNB Smart Chain RPC check for registration deposit TXID |
+| POST | `/api/admin/withdrawals/:id/verify-payout` | Live BNB Smart Chain RPC check for outgoing BEP20 payout TXID |
+| PATCH | `/api/admin/withdrawals/:id/pay` | Verify outgoing BEP20 payout and mark withdrawal paid |
 | PATCH | `/api/admin/withdrawals/:id/reject` | Reject pending withdrawal and atomically refund referral wallet |
 
 ---
 
 ## Admin Accounting & Security Controls
 
-- **Admin Company Revenue:** Computed dynamically from the USDT ledger (`completed usdt_trc20 registrations - completed USDT referral rewards - company revenue withdrawals`). Admin referral earnings stay separate in the admin's personal referral wallet, with dual-fund admin withdrawals supported under row locks.
-- **Exact Money Math:** All USDT amounts use `NUMERIC(18,6)` in PostgreSQL and `BigInt` micro-units (`utils/money.js`) in Node.js.
-- **Webhook & Settlement Security:**
-  - `POST /api/payments/crypto/webhook` is mounted before `express.json()` and verifies HMAC-SHA256 (`x-webhook-signature`) via `crypto.timingSafeEqual`.
-  - Settlement verifies token contract, TRC20 network, deposit address, exact `expected_amount`, expiry, and `CRYPTO_CONFIRMATION_REQUIREMENT`.
-  - `crypto_transfers.tx_hash` has a `UNIQUE` index (`ON CONFLICT DO NOTHING`) to stop duplicate processing and replay attacks; mismatched or replayed transfers trigger `fraud_flags` without crediting commissions.
+- **Admin Company Revenue:** Computed dynamically from the USDT ledger (`completed usdt_trc20 + usdt_bep20 registrations - completed USDT referral rewards - company revenue withdrawals`). Admin referral earnings stay separate in the admin's personal referral wallet, with dual-fund admin withdrawals supported under row locks.
+- **Exact Money Math:** All USDT amounts use `NUMERIC(18,6)` in PostgreSQL and `BigInt` micro-units (`utils/money.js`) in Node.js; BNB Smart Chain token Transfer logs convert using exact **18 decimals** (`10^18` base units).
+- **On-Chain & Replay Security:**
+  - `bscVerification.js` enforces Chain ID 56 (`0x38`), `0x55d398326f99059fF775485246999027B3197955` contract & 18 decimals, transaction receipt `status === 0x1`, official recipient address, exact transferred amount, and required confirmations, with manual admin-review fallback if RPC is unavailable.
+  - `crypto_transfers.tx_hash` has a case-insensitive `UNIQUE` index (`LOWER(tx_hash)`) to block replay and double-crediting.
 - **Rate Limits:** Dedicated rate limiters protect `/api/auth`, `/api/payments/crypto/initiate`, `/api/payments/crypto/status/:reference`, `/api/payments/crypto/webhook`, and `/api/withdrawals/request`.

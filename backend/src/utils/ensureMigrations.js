@@ -8,6 +8,7 @@ const ORDERED_MIGRATIONS = [
   '003_usdt_financial_settings.sql',
   '004_payment_verification_and_withdrawals.sql',
   '005_account_security_email_support.sql',
+  '006_migrate_trc20_to_bep20.sql',
 ];
 
 const ADVISORY_LOCK_ID = 74829104;

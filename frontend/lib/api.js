@@ -51,7 +51,7 @@ export const authAPI = {
   resendVerification: () => api.post('/auth/resend-verification'),
 };
 
-// Payments (USDT TRC20 only)
+// Payments (USDT BEP20 — BNB Smart Chain)
 export const paymentAPI = {
   getRegistrationInfo: () => api.get('/payments/registration-info'),
   submitRegistrationPayment: (formData, idempotencyKey) =>
@@ -129,6 +129,8 @@ export const adminAPI = {
     api.patch(`/admin/withdrawals/${id}/approve`, { adminNote }),
   markWithdrawalProcessing: (id, adminNote) =>
     api.patch(`/admin/withdrawals/${id}/processing`, { adminNote }),
+  verifyWithdrawalPayoutOnChain: (id, txHash) =>
+    api.post(`/admin/withdrawals/${id}/verify-payout`, txHash ? { txHash } : {}),
   markWithdrawalPaid: (id, payload) =>
     api.patch(`/admin/withdrawals/${id}/pay`, payload),
   rejectWithdrawal: (id, reason) => api.patch(`/admin/withdrawals/${id}/reject`, { reason }),

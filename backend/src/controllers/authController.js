@@ -11,12 +11,13 @@ const {
 } = require('../repositories');
 const db = require('../db');
 const logger = require('../utils/logger');
-const { validateTronAddress } = require('../utils/tronAddress');
+const { validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
 const emailService = require('../services/emailService');
 const {
-  DEFAULT_USDT_TRC20_CONTRACT,
-  DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
-} = require('../services/tronVerification');
+  BSC_NETWORK,
+  DEFAULT_BSC_USDT_CONTRACT,
+  DEFAULT_BSC_RECEIVING_ADDRESS,
+} = require('../services/bscVerification');
 
 const PASSWORD_RESET_TTL_MINUTES = 30;
 const EMAIL_VERIFY_TTL_MINUTES = 24 * 60;
@@ -201,7 +202,7 @@ exports.register = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Registration successful. Please confirm your email and submit your USDT (TRC20) registration payment to activate your account.',
+      message: 'Registration successful. Please confirm your email and submit your USDT (BEP20 — BNB Smart Chain) registration payment to activate your account.',
       token,
       user: formatUserResponse(user),
     });
@@ -273,28 +274,34 @@ exports.getMe = async (req, res) => {
   });
 };
 
-// POST /api/auth/payout-address - the user's own TRON address that withdrawals are sent TO.
+// POST /api/auth/payout-address - the user's own BNB Smart Chain (BEP20) address that withdrawals are sent TO.
 // Must never equal the platform's payment-receiving (deposit) address or token contract.
 exports.setPayoutAddress = async (req, res) => {
   try {
-    const { DEMO_DEPOSIT_ADDRESS } = require('../services/usdtTrc20');
-    const address = typeof req.body.address === 'string' ? req.body.address.trim() : '';
-    const check = validateTronAddress(address);
-    if (!check.valid) return res.status(400).json({ success: false, message: `Invalid TRON address: ${check.reason}` });
+    const rawAddress = typeof req.body.address === 'string' ? req.body.address.trim() : '';
+    const check = validateBscAddress(rawAddress);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: `Invalid BNB Smart Chain (BEP20) address: ${check.reason}` });
+    }
+    const address = check.normalized;
 
     const settings = await systemSettingsRepository.getSettings();
     const platformAddresses = [
+      settings?.bsc_deposit_address,
       settings?.platform_deposit_address,
+      settings?.bsc_usdt_contract,
       settings?.usdt_token_contract,
-      process.env.CRYPTO_DEPOSIT_ADDRESS,
-      DEFAULT_PLATFORM_DEPOSIT_ADDRESS,
-      DEMO_DEPOSIT_ADDRESS,
-      process.env.USDT_TRON_CONTRACT_ADDRESS,
-      DEFAULT_USDT_TRC20_CONTRACT,
+      process.env.BSC_USDT_RECEIVING_ADDRESS,
+      DEFAULT_BSC_RECEIVING_ADDRESS,
+      process.env.BSC_USDT_CONTRACT_ADDRESS,
+      DEFAULT_BSC_USDT_CONTRACT,
     ].filter(Boolean);
 
-    if (platformAddresses.includes(address)) {
-      return res.status(400).json({ success: false, message: 'This is a platform or token contract address. Enter your own TRON (TRC20) wallet address.' });
+    if (platformAddresses.some((reserved) => isSameBscAddress(reserved, address))) {
+      return res.status(400).json({
+        success: false,
+        message: 'This is a platform or token contract address. Enter your own BNB Smart Chain (BEP20) wallet address.',
+      });
     }
 
     const result = await db.withTransaction(async (client) => {
@@ -308,8 +315,10 @@ exports.setPayoutAddress = async (req, res) => {
       }
       const owner = await userRepository.findByPayoutAddress(address, client);
       if (owner && owner.id !== locked.id) return { error: 'This address is already registered to another account.' };
-      if (locked.payout_address === address) return { user: locked };
-      const updated = await userRepository.setPayoutAddress(locked.id, address, 'TRC20', null, client);
+      if (locked.payout_address && isSameBscAddress(locked.payout_address, address) && locked.payout_address_network === BSC_NETWORK) {
+        return { user: locked };
+      }
+      const updated = await userRepository.setPayoutAddress(locked.id, address, BSC_NETWORK, null, client);
       await client.query(
         'INSERT INTO payout_address_changes (user_id, old_address, new_address, ip_address) VALUES ($1, $2, $3, $4)',
         [locked.id, locked.payout_address, address, (req.ip || '').slice(0, 45)]

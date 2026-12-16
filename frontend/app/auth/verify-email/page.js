@@ -90,7 +90,7 @@ function VerifyEmailContent() {
               <p className="text-sm text-slate-300 leading-relaxed">{message}</p>
               {!isActivated && verifiedUser && (
                 <div className="p-3 rounded-xl bg-yellow-500/10 border border-yellow-500/30 text-xs text-yellow-200 text-left">
-                  <strong>Next step:</strong> Your account is still in <strong>Pending Payment</strong> status until you submit your USDT (TRC20) registration payment and an administrator verifies it.
+                  <strong>Next step:</strong> Your account is still in <strong>Pending Payment</strong> status until you submit your USDT (BEP20 — BNB Smart Chain) registration payment and an administrator verifies it.
                 </div>
               )}
               <div className="flex flex-col sm:flex-row gap-3 pt-1">

@@ -97,7 +97,7 @@ export default function RegisterPage() {
             <label className="label">Phone Number *</label>
             <input name="phone" type="tel" value={form.phone} onChange={handleChange}
               className="input" placeholder="0712345678" required />
-            <p className="text-xs text-slate-500 mt-1">Used for account security. Payments are made in USDT (TRC20), not by phone.</p>
+            <p className="text-xs text-slate-500 mt-1">Used for account security. Payments are made in USDT (BEP20 — BNB Smart Chain), not by phone.</p>
           </div>
 
           <div>
@@ -143,7 +143,7 @@ export default function RegisterPage() {
 
         <div className="mt-6 p-4 bg-yellow-500/5 border border-yellow-500/20 rounded-xl">
           <p className="text-xs text-yellow-400/80 text-center">
-            ⚠️ A one-time registration fee in USDT (TRON TRC20) is required to activate your account and start earning.</p>
+            ⚠️ A one-time registration fee in USDT (BNB Smart Chain BEP20) is required to activate your account and start earning.</p>
           <div className="mt-2"><Money amount={config?.registrationFee} size="md" /></div>
           <div className="mt-1"><FxNote fx={config?.fx} /></div>
         </div>
