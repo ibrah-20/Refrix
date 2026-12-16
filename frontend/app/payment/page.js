@@ -22,6 +22,7 @@ import { OFFICIAL_SUPPORT_EMAIL } from '../../lib/constants';
 import Money, { FxNote } from '../../components/Money';
 import AddressQr from '../../components/AddressQr';
 import UsdtDepositGuide from '../../components/UsdtDepositGuide';
+import RecommendedExchanges from '../../components/RecommendedExchanges';
 import clsx from 'clsx';
 
 const STATUS_META = {
@@ -472,6 +473,9 @@ export default function RegistrationPaymentPage() {
 
       {/* Step-by-Step USDT (BEP20) Deposit Guide */}
       {!isActivated && <UsdtDepositGuide fee={info?.registrationFee?.usdt} />}
+
+      {/* Recommended BEP20-Compatible Exchanges */}
+      {!isActivated && <RecommendedExchanges />}
 
       {/* Email verification & Payment support */}
       {user && user.emailVerified === false && (
