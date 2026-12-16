@@ -27,15 +27,37 @@ const withdrawalRepository = {
     let effectiveNetwork = null;
     let effectiveChainId = null;
 
+    if (
+      effectiveRail === 'usdt_trc20' ||
+      (network !== undefined && network !== null && String(network).trim().toUpperCase() === 'TRC20')
+    ) {
+      throw Object.assign(new Error('NETWORK_RETIRED'), {
+        code: 'NETWORK_RETIRED',
+        status: 400,
+        userMessage: 'TRON (TRC20) is retired. New withdrawals must use BNB Smart Chain (BEP20).',
+      });
+    }
+
     if (effectiveRail === 'mpesa') {
       effectiveNetwork = null;
       effectiveChainId = null;
-    } else if (effectiveRail === 'usdt_trc20') {
-      effectiveNetwork = network || 'TRC20';
-      effectiveChainId = chainId !== undefined ? chainId : null;
-    } else {
-      effectiveNetwork = network || 'BEP20';
+    } else if (effectiveRail === 'usdt_bep20') {
+      const resolvedNet = network ? String(network).trim().toUpperCase() : 'BEP20';
+      if (resolvedNet !== 'BEP20') {
+        throw Object.assign(new Error('NETWORK_RETIRED'), {
+          code: 'NETWORK_RETIRED',
+          status: 400,
+          userMessage: 'Only BNB Smart Chain (BEP20) is supported for cryptocurrency withdrawals.',
+        });
+      }
+      effectiveNetwork = 'BEP20';
       effectiveChainId = chainId !== undefined ? chainId : 56;
+    } else {
+      throw Object.assign(new Error('INVALID_RAIL'), {
+        code: 'INVALID_RAIL',
+        status: 400,
+        userMessage: `Unsupported withdrawal rail: ${effectiveRail}`,
+      });
     }
 
     const sql = `

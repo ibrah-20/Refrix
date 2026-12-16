@@ -30,6 +30,14 @@ const registrationPaymentRepository = {
       deviceFingerprint = null,
     } = data;
 
+    if (String(network || 'BEP20').trim().toUpperCase() !== 'BEP20') {
+      throw Object.assign(new Error('NETWORK_RETIRED'), {
+        code: 'NETWORK_RETIRED',
+        status: 400,
+        userMessage: 'TRON (TRC20) is retired. New registration payments must use BNB Smart Chain (BEP20).',
+      });
+    }
+
     const sql = id
       ? `INSERT INTO registration_payments (
           id, user_id, transaction_id, amount, currency, network, chain_id, token_decimals, deposit_address, token_contract,

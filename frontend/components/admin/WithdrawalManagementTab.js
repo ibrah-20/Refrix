@@ -283,40 +283,45 @@ export default function WithdrawalManagementTab({ onUpdated }) {
                         )}
                       </td>
                       <td className="px-4 py-4">
-                        <div className="flex flex-wrap gap-1.5">
-                          {w.status === 'pending' && (
-                            <button
-                              onClick={() => openModal('approve', w)}
-                              className="text-xs bg-blue-500/10 text-blue-300 border border-blue-500/20 px-2.5 py-1.5 rounded-lg hover:bg-blue-500/20 flex items-center gap-1"
-                            >
-                              <CheckCircle className="w-3.5 h-3.5" /> Approve
-                            </button>
-                          )}
-                          {['pending', 'approved'].includes(w.status) && (
-                            <button
-                              onClick={() => openModal('processing', w)}
-                              className="text-xs bg-amber-500/10 text-amber-300 border border-amber-500/20 px-2.5 py-1.5 rounded-lg hover:bg-amber-500/20 flex items-center gap-1"
-                            >
-                              <Loader2 className="w-3.5 h-3.5" /> Processing
-                            </button>
-                          )}
-                          {['approved', 'processing'].includes(w.status) && (
-                            <button
-                              onClick={() => openModal('pay', w)}
-                              className="text-xs bg-brand-500/10 text-brand-400 border border-brand-500/20 px-2.5 py-1.5 rounded-lg hover:bg-brand-500/20 flex items-center gap-1"
-                            >
-                              <Send className="w-3.5 h-3.5" /> Mark Paid
-                            </button>
-                          )}
-                          {['pending', 'approved', 'processing'].includes(w.status) && (
-                            <button
-                              onClick={() => openModal('reject', w)}
-                              className="btn-danger text-xs py-1.5 px-2.5"
-                            >
-                              <XCircle className="w-3.5 h-3.5" /> Reject
-                            </button>
-                          )}
-                        </div>
+                        {(() => {
+                          const isRetiredTrc20 = w.network === 'TRC20' || w.rail === 'usdt_trc20';
+                          return (
+                            <div className="flex flex-wrap gap-1.5">
+                              {!isRetiredTrc20 && w.status === 'pending' && (
+                                <button
+                                  onClick={() => openModal('approve', w)}
+                                  className="text-xs bg-blue-500/10 text-blue-300 border border-blue-500/20 px-2.5 py-1.5 rounded-lg hover:bg-blue-500/20 flex items-center gap-1"
+                                >
+                                  <CheckCircle className="w-3.5 h-3.5" /> Approve
+                                </button>
+                              )}
+                              {!isRetiredTrc20 && ['pending', 'approved'].includes(w.status) && (
+                                <button
+                                  onClick={() => openModal('processing', w)}
+                                  className="text-xs bg-amber-500/10 text-amber-300 border border-amber-500/20 px-2.5 py-1.5 rounded-lg hover:bg-amber-500/20 flex items-center gap-1"
+                                >
+                                  <Loader2 className="w-3.5 h-3.5" /> Processing
+                                </button>
+                              )}
+                              {!isRetiredTrc20 && ['approved', 'processing'].includes(w.status) && (
+                                <button
+                                  onClick={() => openModal('pay', w)}
+                                  className="text-xs bg-brand-500/10 text-brand-400 border border-brand-500/20 px-2.5 py-1.5 rounded-lg hover:bg-brand-500/20 flex items-center gap-1"
+                                >
+                                  <Send className="w-3.5 h-3.5" /> Mark Paid
+                                </button>
+                              )}
+                              {['pending', 'approved', 'processing'].includes(w.status) && (
+                                <button
+                                  onClick={() => openModal('reject', w)}
+                                  className="btn-danger text-xs py-1.5 px-2.5"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" /> {isRetiredTrc20 ? 'Reject (TRC20 Retired)' : 'Reject'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );

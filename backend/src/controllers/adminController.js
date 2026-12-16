@@ -33,10 +33,6 @@ const {
   usdtDecimalToWei,
   verifyBscUsdtTransfer,
 } = require('../services/bscVerification');
-const {
-  verifyOnChainIfConfigured: verifyLegacyTronOnChain,
-  DEFAULT_USDT_TRC20_CONTRACT,
-} = require('../services/tronVerification');
 const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
 const { validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
 const { getAppUrl } = require('../utils/appUrl');
@@ -319,39 +315,34 @@ exports.verifyRegistrationPaymentOnChain = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Registration payment not found.' });
     }
 
-    const settings = await systemSettingsRepository.getSettings();
-    const isLegacyTrc20 = payment.network === 'TRC20';
-
-    let report;
-    if (isLegacyTrc20) {
-      const requiredConfirmations = parseInt(settings.crypto_confirmation_requirement || 19, 10);
-      report = await verifyLegacyTronOnChain(payment.tx_hash, {
-        expectedContract: payment.token_contract || DEFAULT_USDT_TRC20_CONTRACT,
-        expectedRecipient: payment.deposit_address,
-        expectedAmount: String(payment.amount),
-        requiredConfirmations,
-      });
-    } else {
-      const requiredConfirmations = parseInt(
-        settings.bsc_confirmation_requirement || settings.crypto_confirmation_requirement || process.env.BSC_CONFIRMATION_REQUIREMENT || 15,
-        10
-      );
-      report = await verifyBscUsdtTransfer(payment.tx_hash, {
-        expectedContract:
-          payment.token_contract ||
-          settings.bsc_usdt_contract ||
-          process.env.BSC_USDT_CONTRACT_ADDRESS ||
-          DEFAULT_BSC_USDT_CONTRACT,
-        expectedRecipient:
-          payment.deposit_address ||
-          settings.bsc_deposit_address ||
-          process.env.BSC_USDT_RECEIVING_ADDRESS ||
-          DEFAULT_BSC_RECEIVING_ADDRESS,
-        expectedAmount: String(payment.amount),
-        requiredConfirmations,
-        expectedDecimals: payment.token_decimals || BSC_USDT_DECIMALS,
+    if (String(payment.network || '').toUpperCase() === 'TRC20') {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_RETIRED',
+        message: 'TRON (TRC20) has been retired. Only BNB Smart Chain (BEP20) payments can be verified.',
       });
     }
+
+    const settings = await systemSettingsRepository.getSettings();
+    const requiredConfirmations = parseInt(
+      settings.bsc_confirmation_requirement || settings.crypto_confirmation_requirement || process.env.BSC_CONFIRMATION_REQUIREMENT || 15,
+      10
+    );
+    const report = await verifyBscUsdtTransfer(payment.tx_hash, {
+      expectedContract:
+        payment.token_contract ||
+        settings.bsc_usdt_contract ||
+        process.env.BSC_USDT_CONTRACT_ADDRESS ||
+        DEFAULT_BSC_USDT_CONTRACT,
+      expectedRecipient:
+        payment.deposit_address ||
+        settings.bsc_deposit_address ||
+        process.env.BSC_USDT_RECEIVING_ADDRESS ||
+        DEFAULT_BSC_RECEIVING_ADDRESS,
+      expectedAmount: String(payment.amount),
+      requiredConfirmations,
+      expectedDecimals: payment.token_decimals || BSC_USDT_DECIMALS,
+    });
 
     if (report.automatedAvailable) {
       await registrationPaymentRepository.saveOnChainVerification(payment.id, report);
@@ -408,7 +399,14 @@ exports.approveRegistrationPayment = async (req, res) => {
 
     if (process.env.BSC_AUTO_VERIFY_ENABLED !== 'false') {
       const precheckPayment = await registrationPaymentRepository.findById(paymentId);
-      if (precheckPayment && precheckPayment.network !== 'TRC20') {
+      if (precheckPayment && String(precheckPayment.network || '').toUpperCase() === 'TRC20') {
+        return res.status(400).json({
+          success: false,
+          code: 'NETWORK_RETIRED',
+          message: 'TRON (TRC20) has been retired and cannot be approved. Request resubmission on BNB Smart Chain (BEP20).',
+        });
+      }
+      if (precheckPayment) {
         onchainReport = await verifyBscUsdtTransfer(precheckPayment.tx_hash, {
           expectedContract:
             precheckPayment.token_contract ||
@@ -447,6 +445,13 @@ exports.approveRegistrationPayment = async (req, res) => {
           userMessage: `Payment cannot be approved from status '${payment.status}'.`,
         });
       }
+      if (String(payment.network || '').toUpperCase() === 'TRC20') {
+        throw Object.assign(new Error('NETWORK_RETIRED'), {
+          status: 400,
+          code: 'NETWORK_RETIRED',
+          userMessage: 'TRON (TRC20) has been retired and cannot be approved. Request resubmission on BNB Smart Chain (BEP20).',
+        });
+      }
 
       const lockedUser = await userRepository.findByIdForUpdate(payment.user_id, client);
       if (!lockedUser) {
@@ -456,11 +461,9 @@ exports.approveRegistrationPayment = async (req, res) => {
         throw Object.assign(new Error('USER_ALREADY_ACTIVE'), { status: 400, userMessage: 'User account is already active.' });
       }
 
-      const paymentNetwork = payment.network || BSC_NETWORK;
-      const paymentDecimals = payment.token_decimals || (paymentNetwork === 'TRC20' ? 6 : BSC_USDT_DECIMALS);
-      const rawAmountWei = paymentNetwork === 'BEP20'
-        ? usdtDecimalToWei(String(payment.amount), paymentDecimals).toString()
-        : null;
+      const paymentNetwork = BSC_NETWORK;
+      const paymentDecimals = payment.token_decimals || BSC_USDT_DECIMALS;
+      const rawAmountWei = usdtDecimalToWei(String(payment.amount), paymentDecimals).toString();
 
       // Ensure TXID has not been previously credited (atomic idempotency guard)
       const transferInsert = await cryptoPaymentRepository.createTransfer(
@@ -468,7 +471,7 @@ exports.approveRegistrationPayment = async (req, res) => {
           sessionId: null,
           txHash: payment.tx_hash.toLowerCase(),
           network: paymentNetwork,
-          chainId: payment.chain_id || (paymentNetwork === 'TRC20' ? null : BSC_CHAIN_ID),
+          chainId: payment.chain_id || BSC_CHAIN_ID,
           fromAddress: onchainReport?.observed?.from || null,
           toAddress: payment.deposit_address,
           tokenContract: payment.token_contract,
@@ -546,10 +549,10 @@ exports.approveRegistrationPayment = async (req, res) => {
             type: 'registration',
             amount: String(payment.amount),
             status: 'completed',
-            rail: paymentNetwork === 'TRC20' ? 'usdt_trc20' : 'usdt_bep20',
+            rail: 'usdt_bep20',
             network: paymentNetwork,
             tokenContract: payment.token_contract,
-            chainId: payment.chain_id || (paymentNetwork === 'TRC20' ? null : BSC_CHAIN_ID),
+            chainId: payment.chain_id || BSC_CHAIN_ID,
             txHash: payment.tx_hash,
             description: `Verified USDT (${paymentNetwork}) registration fee - TXID ${payment.tx_hash}`,
           },
@@ -1050,6 +1053,13 @@ exports.approveWithdrawal = async (req, res) => {
     const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
+      if (String(withdrawal.network || '').toUpperCase() === 'TRC20' || String(withdrawal.rail || '').toLowerCase() === 'usdt_trc20') {
+        throw Object.assign(new Error('NETWORK_RETIRED'), {
+          status: 400,
+          code: 'NETWORK_RETIRED',
+          userMessage: 'TRON (TRC20) has been retired. Reject this legacy request so the member can submit a BNB Smart Chain (BEP20) withdrawal.',
+        });
+      }
       if (withdrawal.status !== 'pending') throw new Error('INVALID_TRANSITION');
 
       const updatedWithdrawal = await withdrawalRepository.updateStatus(
@@ -1092,6 +1102,9 @@ exports.approveWithdrawal = async (req, res) => {
 
     res.json({ success: true, message: 'Withdrawal request approved.' });
   } catch (error) {
+    if (error.status && error.userMessage) {
+      return res.status(error.status).json({ success: false, code: error.code, message: error.userMessage });
+    }
     if (error.message === 'WITHDRAWAL_NOT_FOUND') {
       return res.status(404).json({ success: false, message: 'Withdrawal not found.' });
     }
@@ -1113,6 +1126,13 @@ exports.markWithdrawalProcessing = async (req, res) => {
     const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
+      if (String(withdrawal.network || '').toUpperCase() === 'TRC20' || String(withdrawal.rail || '').toLowerCase() === 'usdt_trc20') {
+        throw Object.assign(new Error('NETWORK_RETIRED'), {
+          status: 400,
+          code: 'NETWORK_RETIRED',
+          userMessage: 'TRON (TRC20) has been retired. Reject this legacy request so the member can submit a BNB Smart Chain (BEP20) withdrawal.',
+        });
+      }
       if (!['pending', 'approved'].includes(withdrawal.status)) throw new Error('INVALID_TRANSITION');
 
       const updatedWithdrawal = await withdrawalRepository.updateStatus(
@@ -1155,6 +1175,9 @@ exports.markWithdrawalProcessing = async (req, res) => {
 
     res.json({ success: true, message: 'Withdrawal marked as processing.' });
   } catch (error) {
+    if (error.status && error.userMessage) {
+      return res.status(error.status).json({ success: false, code: error.code, message: error.userMessage });
+    }
     if (error.message === 'WITHDRAWAL_NOT_FOUND') {
       return res.status(404).json({ success: false, message: 'Withdrawal not found.' });
     }
@@ -1172,6 +1195,13 @@ exports.verifyWithdrawalPayoutOnChain = async (req, res) => {
     const withdrawal = await withdrawalRepository.findById(req.params.withdrawalId);
     if (!withdrawal) {
       return res.status(404).json({ success: false, message: 'Withdrawal not found.' });
+    }
+    if (String(withdrawal.network || '').toUpperCase() === 'TRC20' || String(withdrawal.rail || '').toLowerCase() === 'usdt_trc20') {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_RETIRED',
+        message: 'TRON (TRC20) has been retired. Only BNB Smart Chain (BEP20) payouts can be verified.',
+      });
     }
 
     const rawTxHash = (req.body && req.body.txHash) || withdrawal.tx_hash;
@@ -1260,20 +1290,31 @@ exports.markWithdrawalPaid = async (req, res) => {
       process.env.BSC_VERIFY_WITHDRAWALS !== 'false' &&
       process.env.BSC_AUTO_VERIFY_ENABLED !== 'false'
     ) {
-      const existingWithdrawal = await withdrawalRepository.findById(withdrawalId);
-      if (existingWithdrawal) {
+      const precheckWithdrawal = await withdrawalRepository.findById(withdrawalId);
+      if (
+        precheckWithdrawal &&
+        (String(precheckWithdrawal.network || '').toUpperCase() === 'TRC20' ||
+          String(precheckWithdrawal.rail || '').toLowerCase() === 'usdt_trc20')
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: 'NETWORK_RETIRED',
+          message: 'TRON (TRC20) has been retired. Reject this legacy request so the member can submit a BNB Smart Chain (BEP20) withdrawal.',
+        });
+      }
+      if (precheckWithdrawal) {
         const settings = await systemSettingsRepository.getSettings();
-        const feeMicro = existingWithdrawal.network_fee !== null && existingWithdrawal.network_fee !== undefined
-          ? parseUsdt(String(existingWithdrawal.network_fee))
+        const feeMicro = precheckWithdrawal.network_fee !== null && precheckWithdrawal.network_fee !== undefined
+          ? parseUsdt(String(precheckWithdrawal.network_fee))
           : 0n;
-        const expectedNetMicro = parseUsdt(String(existingWithdrawal.amount)) - feeMicro;
+        const expectedNetMicro = parseUsdt(String(precheckWithdrawal.amount)) - feeMicro;
         payoutReport = await verifyBscUsdtTransfer(cleanTxHash, {
           expectedContract:
-            existingWithdrawal.token_contract ||
+            precheckWithdrawal.token_contract ||
             settings.bsc_usdt_contract ||
             process.env.BSC_USDT_CONTRACT_ADDRESS ||
             DEFAULT_BSC_USDT_CONTRACT,
-          expectedRecipient: existingWithdrawal.payout_address_snapshot,
+          expectedRecipient: precheckWithdrawal.payout_address_snapshot,
           expectedAmount: toUsdtString(expectedNetMicro),
           requiredConfirmations: parseInt(process.env.BSC_WITHDRAWAL_CONFIRMATION_REQUIREMENT || 1, 10),
           expectedDecimals: BSC_USDT_DECIMALS,
@@ -1293,6 +1334,13 @@ exports.markWithdrawalPaid = async (req, res) => {
     const result = await db.withTransaction(async (client) => {
       const withdrawal = await withdrawalRepository.findByIdForUpdate(withdrawalId, client);
       if (!withdrawal) throw new Error('WITHDRAWAL_NOT_FOUND');
+      if (String(withdrawal.network || '').toUpperCase() === 'TRC20' || String(withdrawal.rail || '').toLowerCase() === 'usdt_trc20') {
+        throw Object.assign(new Error('NETWORK_RETIRED'), {
+          status: 400,
+          code: 'NETWORK_RETIRED',
+          userMessage: 'TRON (TRC20) has been retired. Reject this legacy request so the member can submit a BNB Smart Chain (BEP20) withdrawal.',
+        });
+      }
       if (!['approved', 'processing'].includes(withdrawal.status)) {
         throw new Error('INVALID_TRANSITION');
       }
@@ -1371,6 +1419,9 @@ exports.markWithdrawalPaid = async (req, res) => {
 
     res.json({ success: true, message: 'Withdrawal marked as paid and TXID recorded.' });
   } catch (error) {
+    if (error.status && error.userMessage) {
+      return res.status(error.status).json({ success: false, code: error.code, message: error.userMessage });
+    }
     if (error.message === 'WITHDRAWAL_NOT_FOUND') {
       return res.status(404).json({ success: false, message: 'Withdrawal not found.' });
     }
@@ -1728,7 +1779,7 @@ function formatAdminSettings(s, fx) {
   return {
     accountingCurrency: s.accounting_currency || 'USDT',
     displayCurrency: s.display_currency || 'KES',
-    activeNetwork: s.active_network || BSC_NETWORK,
+    activeNetwork: BSC_NETWORK,
     usdtEntryAmount: fmtOpt(s.usdt_entry_amount),
     usdtLevel1Reward: fmtOpt(s.usdt_level1_reward),
     usdtLevel2Reward: fmtOpt(s.usdt_level2_reward),

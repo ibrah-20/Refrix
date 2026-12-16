@@ -278,6 +278,19 @@ exports.getMe = async (req, res) => {
 // Must never equal the platform's payment-receiving (deposit) address or token contract.
 exports.setPayoutAddress = async (req, res) => {
   try {
+    if (
+      req.body &&
+      req.body.network !== undefined &&
+      req.body.network !== null &&
+      String(req.body.network).trim() !== '' &&
+      String(req.body.network).trim().toUpperCase() !== 'BEP20'
+    ) {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_NOT_SUPPORTED',
+        message: 'Only BNB Smart Chain (BEP20) payout addresses are supported. TRON (TRC20) has been retired.',
+      });
+    }
     const rawAddress = typeof req.body.address === 'string' ? req.body.address.trim() : '';
     const check = validateBscAddress(rawAddress);
     if (!check.valid) {

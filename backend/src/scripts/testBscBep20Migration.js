@@ -35,7 +35,10 @@ const {
 } = require('../repositories');
 
 const realWithdrawalCreate = withdrawalRepository.create;
+const realCreateSession = cryptoPaymentRepository.createSession;
 const realCreateTransfer = cryptoPaymentRepository.createTransfer;
+const realRegPaymentCreate = registrationPaymentRepository.create;
+const realTxCreate = transactionRepository.create;
 
 const { keccak256Hex } = require('../utils/keccak256');
 const { toChecksumAddress, validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
@@ -837,7 +840,7 @@ function mockRes() {
   assert.notStrictEqual(trimmedSqlLines[0], 'BEGIN;', 'Migration 006 file must not start with BEGIN;');
   assert.notStrictEqual(trimmedSqlLines[trimmedSqlLines.length - 1], 'COMMIT;', 'Migration 006 file must not end with COMMIT;');
 
-  // 16. withdrawalRepository.create derives network & chainId safely from rail
+  // 16. withdrawalRepository.create derives mpesa/usdt_bep20 safely and rejects retired usdt_trc20
   const capturedWithdrawals = [];
   const mockWithdrawalDb = {
     query: async (sql, params) => {
@@ -871,27 +874,39 @@ function mockRes() {
   await realWithdrawalCreate({
     userId: 'u1',
     amount: '15.00',
-    rail: 'usdt_trc20',
-    payoutAddressSnapshot: 'TTestAddress123456789012345678901234',
-  }, mockWithdrawalDb);
-  await realWithdrawalCreate({
-    userId: 'u1',
-    amount: '15.00',
     rail: 'usdt_bep20',
     payoutAddressSnapshot: MEMBER_PAYOUT_1,
   }, mockWithdrawalDb);
 
+  await assert.rejects(
+    realWithdrawalCreate({
+      userId: 'u1',
+      amount: '15.00',
+      rail: 'usdt_trc20',
+      payoutAddressSnapshot: MEMBER_PAYOUT_1,
+    }, mockWithdrawalDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+  await assert.rejects(
+    realWithdrawalCreate({
+      userId: 'u1',
+      amount: '15.00',
+      rail: 'usdt_bep20',
+      network: 'TRC20',
+      payoutAddressSnapshot: MEMBER_PAYOUT_1,
+    }, mockWithdrawalDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+
+  assert.strictEqual(capturedWithdrawals.length, 3);
   assert.strictEqual(capturedWithdrawals[0].params[7], 'mpesa');
   assert.strictEqual(capturedWithdrawals[0].params[8], null, 'mpesa withdrawal must store network = NULL');
   assert.strictEqual(capturedWithdrawals[0].params[10], null, 'mpesa withdrawal must store chainId = NULL');
   assert.strictEqual(capturedWithdrawals[1].params[8], null, 'mpesa withdrawal must force network = NULL even if overridden');
   assert.strictEqual(capturedWithdrawals[1].params[10], null, 'mpesa withdrawal must force chainId = NULL even if overridden');
-  assert.strictEqual(capturedWithdrawals[2].params[7], 'usdt_trc20');
-  assert.strictEqual(capturedWithdrawals[2].params[8], 'TRC20');
-  assert.strictEqual(capturedWithdrawals[2].params[10], null);
-  assert.strictEqual(capturedWithdrawals[3].params[7], 'usdt_bep20');
-  assert.strictEqual(capturedWithdrawals[3].params[8], 'BEP20');
-  assert.strictEqual(capturedWithdrawals[3].params[10], 56);
+  assert.strictEqual(capturedWithdrawals[2].params[7], 'usdt_bep20');
+  assert.strictEqual(capturedWithdrawals[2].params[8], 'BEP20');
+  assert.strictEqual(capturedWithdrawals[2].params[10], 56);
 
   // 17. cryptoPaymentRepository.createTransfer uses generic ON CONFLICT DO NOTHING & lowercases hash
   let capturedTransferInsert = null;
@@ -1049,7 +1064,195 @@ function mockRes() {
   };
   scanFrontend(frontendDir);
 
-  console.log('All 19 BSC BEP20 migration checks passed');
+  // 20. Final Network Policy: TRON/TRC20 retired across repos, controllers, admin actions, SQL & file tree
+  const noopDb = { query: async () => ({ rows: [] }) };
+  await assert.rejects(
+    realRegPaymentCreate({
+      userId: 'u1',
+      amount: '4.000000',
+      network: 'TRC20',
+      depositAddress: OFFICIAL_WALLET,
+      tokenContract: OFFICIAL_CONTRACT,
+      txHash: HASH_VALID_REG,
+      evidencePath: 'a.png',
+      evidenceMimeType: 'image/png',
+      evidenceSizeBytes: 10,
+    }, noopDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+  await assert.rejects(
+    realCreateSession({
+      userId: 'u1',
+      reference: 'RFX-TRC',
+      network: 'TRC20',
+      chainId: 56,
+      depositAddress: OFFICIAL_WALLET,
+      expectedAmount: '4.000000',
+      expiresAt: new Date(Date.now() + 60000),
+    }, noopDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+  await assert.rejects(
+    realCreateSession({
+      userId: 'u1',
+      reference: 'RFX-WRONG-CHAIN',
+      network: 'BEP20',
+      chainId: 1,
+      depositAddress: OFFICIAL_WALLET,
+      expectedAmount: '4.000000',
+      expiresAt: new Date(Date.now() + 60000),
+    }, noopDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+  await assert.rejects(
+    realCreateTransfer({
+      sessionId: 'sess-1',
+      txHash: HASH_VALID_REG,
+      network: 'TRC20',
+      amount: '4.000000',
+    }, noopDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+  await assert.rejects(
+    realTxCreate({
+      userId: 'u1',
+      type: 'registration',
+      amount: '4.000000',
+      rail: 'usdt_trc20',
+    }, noopDb),
+    (e) => e.code === 'NETWORK_RETIRED'
+  );
+
+  // Controller-level rejection when client sends TRC20 / usdt_trc20
+  const ctrlRes = () => {
+    const r = { statusCode: 200, body: null };
+    r.status = (c) => { r.statusCode = c; return r; };
+    r.json = (b) => { r.body = b; return r; };
+    return r;
+  };
+  const payoutsRes = ctrlRes();
+  await authController.setPayoutAddress(
+    { user: { id: 'u1' }, body: { address: MEMBER_PAYOUT_1, network: 'TRC20' }, ip: '127.0.0.1' },
+    payoutsRes
+  );
+  assert.strictEqual(payoutsRes.statusCode, 400);
+  assert.strictEqual(payoutsRes.body.code, 'NETWORK_NOT_SUPPORTED');
+
+  const initRes = ctrlRes();
+  await paymentController.initiateCryptoPayment(
+    { user: { id: 'u1', isPaid: false, accountStatus: 'pending_payment' }, body: { network: 'TRC20' } },
+    initRes
+  );
+  assert.strictEqual(initRes.statusCode, 400);
+  assert.strictEqual(initRes.body.code, 'NETWORK_NOT_SUPPORTED');
+
+  const subRes = ctrlRes();
+  await paymentController.submitRegistrationPayment(
+    { user: { id: 'u1', role: 'user', isPaid: false, accountStatus: 'pending_payment' }, headers: {}, body: { network: 'TRC20', txHash: HASH_VALID_REG } },
+    subRes
+  );
+  assert.strictEqual(subRes.statusCode, 400);
+  assert.strictEqual(subRes.body.code, 'NETWORK_NOT_SUPPORTED');
+
+  const wdRes = ctrlRes();
+  await withdrawalController.requestWithdrawal(
+    { user: { id: 'u1', role: 'user', isPaid: true, accountStatus: 'active' }, headers: {}, body: { amount: '15.00', rail: 'usdt_trc20' } },
+    wdRes
+  );
+  assert.strictEqual(wdRes.statusCode, 400);
+  assert.strictEqual(wdRes.body.code, 'NETWORK_NOT_SUPPORTED');
+
+  // Admin endpoints block verification/approval/payout on historical TRC20 rows while keeping records intact
+  const prevRegFind = registrationPaymentRepository.findById;
+  const prevWdFind = withdrawalRepository.findById;
+  const prevWdFindForUpdate = withdrawalRepository.findByIdForUpdate;
+  const prevWithTx = db.withTransaction;
+  const prevGetSettingsAdmin = systemSettingsRepository.getSettings;
+  const prevAutoVerify = process.env.BSC_AUTO_VERIFY_ENABLED;
+  try {
+    process.env.BSC_AUTO_VERIFY_ENABLED = 'true';
+    systemSettingsRepository.getSettings = async () => ({ bsc_confirmation_requirement: 15 });
+    registrationPaymentRepository.findById = async () => ({
+      id: 'leg-pay-1',
+      network: 'TRC20',
+      tx_hash: 'a'.repeat(64),
+      status: 'pending_review',
+    });
+    const verifyLegacyRes = ctrlRes();
+    await adminController.verifyRegistrationPaymentOnChain({ params: { paymentId: 'leg-pay-1' }, user: { id: 'admin-1' }, ip: '127.0.0.1' }, verifyLegacyRes);
+    assert.strictEqual(verifyLegacyRes.statusCode, 400);
+    assert.strictEqual(verifyLegacyRes.body.code, 'NETWORK_RETIRED');
+
+    const approveLegacyRes = ctrlRes();
+    await adminController.approveRegistrationPayment({
+      params: { paymentId: 'leg-pay-1' },
+      body: {
+        verificationChecklist: {
+          contractVerified: true,
+          networkVerified: true,
+          amountVerified: true,
+          recipientVerified: true,
+          statusAndConfirmationsVerified: true,
+          notPreviouslyCredited: true,
+        },
+      },
+      user: { id: 'admin-1' },
+      ip: '127.0.0.1',
+    }, approveLegacyRes);
+    assert.strictEqual(approveLegacyRes.statusCode, 400);
+    assert.strictEqual(approveLegacyRes.body.code, 'NETWORK_RETIRED');
+
+    withdrawalRepository.findById = async () => ({
+      id: 'leg-wd-1',
+      rail: 'usdt_trc20',
+      network: 'TRC20',
+      status: 'processing',
+    });
+    withdrawalRepository.findByIdForUpdate = async () => ({
+      id: 'leg-wd-1',
+      rail: 'usdt_trc20',
+      network: 'TRC20',
+      status: 'pending',
+    });
+    db.withTransaction = async (fn) => fn({ query: async () => ({ rows: [] }) });
+
+    const verifyWdLegacyRes = ctrlRes();
+    await adminController.verifyWithdrawalPayoutOnChain({ params: { withdrawalId: 'leg-wd-1' }, body: { txHash: HASH_VALID_REG }, user: { id: 'admin-1' } }, verifyWdLegacyRes);
+    assert.strictEqual(verifyWdLegacyRes.statusCode, 400);
+    assert.strictEqual(verifyWdLegacyRes.body.code, 'NETWORK_RETIRED');
+
+    const payWdLegacyRes = ctrlRes();
+    await adminController.markWithdrawalPaid({ params: { withdrawalId: 'leg-wd-1' }, body: { paymentConfirmed: true, txHash: HASH_VALID_REG }, user: { id: 'admin-1' }, ip: '127.0.0.1' }, payWdLegacyRes);
+    assert.strictEqual(payWdLegacyRes.statusCode, 400);
+    assert.strictEqual(payWdLegacyRes.body.code, 'NETWORK_RETIRED');
+
+    const approveWdLegacyRes = ctrlRes();
+    await adminController.approveWithdrawal({ params: { withdrawalId: 'leg-wd-1' }, body: {}, user: { id: 'admin-1' }, ip: '127.0.0.1' }, approveWdLegacyRes);
+    assert.strictEqual(approveWdLegacyRes.statusCode, 400);
+    assert.strictEqual(approveWdLegacyRes.body.code, 'NETWORK_RETIRED');
+  } finally {
+    process.env.BSC_AUTO_VERIFY_ENABLED = prevAutoVerify;
+    registrationPaymentRepository.findById = prevRegFind;
+    withdrawalRepository.findById = prevWdFind;
+    withdrawalRepository.findByIdForUpdate = prevWdFindForUpdate;
+    db.withTransaction = prevWithTx;
+    systemSettingsRepository.getSettings = prevGetSettingsAdmin;
+  }
+
+  // Migration 006 SQL & deleted obsolete files checks
+  assert.ok(mig006Sql.includes("CHECK (active_network = 'BEP20')"), 'Migration 006 must lock active_network to BEP20');
+  assert.ok(mig006Sql.includes('reject_new_trc20_records'), 'Migration 006 must block new TRC20 inserts via trigger');
+  const obsoletePaths = [
+    path.join(__dirname, '../services/tronVerification.js'),
+    path.join(__dirname, '../services/usdtTrc20.js'),
+    path.join(__dirname, '../utils/tronAddress.js'),
+    path.join(__dirname, '../../../frontend/lib/tron.js'),
+  ];
+  for (const p of obsoletePaths) {
+    assert.strictEqual(fs.existsSync(p), false, `Obsolete TRON file must remain deleted: ${p}`);
+  }
+
+  console.log('All 20 BSC BEP20 migration checks passed');
 })().catch((err) => {
   resetRpcTransport();
   resetMetadataCache();

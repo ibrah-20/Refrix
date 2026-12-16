@@ -7,6 +7,13 @@ const cryptoPaymentRepository = {
       expectedAmount, status = 'pending', provider = null, expiresAt,
       tokenContract = null, simulated = false, quotedKesPerUsdt = null, rateSource = null, rateQuotedAt = null,
     } = data;
+    if (String(network || 'BEP20').trim().toUpperCase() !== 'BEP20' || Number(chainId) !== 56) {
+      throw Object.assign(new Error('NETWORK_RETIRED'), {
+        code: 'NETWORK_RETIRED',
+        status: 400,
+        userMessage: 'TRON (TRC20) is retired. New payment sessions must use BNB Smart Chain (BEP20, chain ID 56).',
+      });
+    }
     const res = await dbClient.query(
       `INSERT INTO crypto_payment_sessions
         (user_id, transaction_id, reference, network, chain_id, deposit_address, expected_amount, status, provider, expires_at,
@@ -45,6 +52,13 @@ const cryptoPaymentRepository = {
       amount, confirmations = 0, blockNumber = null, rawPayload = null, matchedAt = null,
       network = 'BEP20', chainId = 56, rawAmountWei = null, tokenDecimals = 18,
     } = data;
+    if (String(network || 'BEP20').trim().toUpperCase() !== 'BEP20') {
+      throw Object.assign(new Error('NETWORK_RETIRED'), {
+        code: 'NETWORK_RETIRED',
+        status: 400,
+        userMessage: 'TRON (TRC20) is retired. New crypto transfers must use BNB Smart Chain (BEP20).',
+      });
+    }
     const normalizedHash = String(txHash || '').trim().toLowerCase();
     const res = await dbClient.query(
       `INSERT INTO crypto_transfers
@@ -69,7 +83,7 @@ const cryptoPaymentRepository = {
   async findOpenSessionByUser(userId, dbClient = db) {
     const res = await dbClient.query(
       `SELECT * FROM crypto_payment_sessions
-       WHERE user_id = $1 AND status IN ('pending','detected','confirming') AND expires_at > NOW()
+       WHERE user_id = $1 AND network = 'BEP20' AND status IN ('pending','detected','confirming') AND expires_at > NOW()
        ORDER BY created_at DESC LIMIT 1`,
       [userId]
     );

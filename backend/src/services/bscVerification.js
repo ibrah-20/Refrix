@@ -15,7 +15,6 @@ const FALLBACK_BSC_RPC_URLS = [
   'https://bsc-dataseed1.ninicoin.io',
 ];
 const DEFAULT_BSC_EXPLORER_BASE_URL = 'https://bscscan.com/tx';
-const DEFAULT_TRON_EXPLORER_BASE_URL = 'https://tronscan.org/#/transaction';
 
 // keccak256("Transfer(address,address,uint256)")
 const TRANSFER_EVENT_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -49,9 +48,9 @@ function getBscExplorerUrl(txHash) {
 function getExplorerUrl(txHash, network = BSC_NETWORK) {
   if (!txHash) return null;
   const clean = String(txHash).trim();
-  if (String(network || '').toUpperCase() === 'TRC20' || !clean.startsWith('0x')) {
-    const tronBase = (process.env.TRON_EXPLORER_BASE_URL || DEFAULT_TRON_EXPLORER_BASE_URL).replace(/\/+$/, '');
-    return `${tronBase}/${clean.replace(/^0x/i, '').toLowerCase()}`;
+  // Historical read-only support for archived TRC20 records; all active traffic uses BscScan.
+  if (String(network || '').toUpperCase() === 'TRC20') {
+    return `https://tronscan.org/#/transaction/${encodeURIComponent(clean.replace(/^0x/i, '').toLowerCase())}`;
   }
   return getBscExplorerUrl(clean);
 }

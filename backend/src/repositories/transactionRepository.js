@@ -30,7 +30,15 @@ const transactionRepository = {
       txHash = null,
     } = txData;
 
-    const effectiveNetwork = network || (rail === 'usdt_trc20' ? 'TRC20' : rail === 'usdt_bep20' ? 'BEP20' : null);
+    if (rail === 'usdt_trc20' || (network && String(network).trim().toUpperCase() === 'TRC20')) {
+      throw Object.assign(new Error('NETWORK_RETIRED'), {
+        code: 'NETWORK_RETIRED',
+        status: 400,
+        userMessage: 'TRON (TRC20) is retired. New transactions must use BNB Smart Chain (BEP20).',
+      });
+    }
+
+    const effectiveNetwork = network || (rail === 'usdt_bep20' ? 'BEP20' : null);
 
     const sql = `
       INSERT INTO transactions (

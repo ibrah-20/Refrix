@@ -1,36 +1,59 @@
-// Offline checks for Part 2 building blocks (no DB needed). Run: node src/scripts/testCryptoBuildingBlocks.js
+// Offline checks for BNB Smart Chain (BEP20) crypto building blocks (no DB needed). Run: node src/scripts/testCryptoBuildingBlocks.js
 const assert = require('assert');
-const crypto = require('crypto');
-const { validateTronAddress } = require('../utils/tronAddress');
-const { DEMO_DEPOSIT_ADDRESS, verifyWebhookSignature, createPaymentSession, checkPaymentStatus } = require('../services/usdtTrc20');
+const { validateBscAddress, toChecksumAddress, isSameBscAddress } = require('../utils/bscAddress');
+const { keccak256Hex } = require('../utils/keccak256');
+const {
+  BSC_CHAIN_ID,
+  BSC_NETWORK,
+  BSC_USDT_DECIMALS,
+  DEFAULT_BSC_USDT_CONTRACT,
+  DEFAULT_BSC_RECEIVING_ADDRESS,
+  isValidBscTxHash,
+  usdtDecimalToWei,
+  weiToUsdtDecimal,
+  getExplorerUrl,
+} = require('../services/bscVerification');
+const { parseUsdt, toUsdtString, formatUsdt } = require('../utils/money');
 
 (async () => {
-  // Widely published TRON address (USDT TRC20 contract address, public on-chain)
-  const real = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
-  assert.ok(validateTronAddress(real).valid, 'real address should validate');
-  const mutated = real.slice(0, -1) + (real.endsWith('t') ? 'u' : 't');
-  assert.strictEqual(validateTronAddress(mutated).valid, false);
-  assert.strictEqual(validateTronAddress('0x' + 'a'.repeat(40)).valid, false);
-  assert.strictEqual(validateTronAddress(null).valid, false);
-  assert.ok(validateTronAddress(DEMO_DEPOSIT_ADDRESS).valid, 'demo address must be well-formed');
+  assert.strictEqual(BSC_CHAIN_ID, 56);
+  assert.strictEqual(BSC_NETWORK, 'BEP20');
+  assert.strictEqual(BSC_USDT_DECIMALS, 18);
 
-  process.env.PAYMENTS_MODE = 'demo';
-  const q = { usdtAmount: '4.000000' };
-  const s = await createPaymentSession({ reference: 'r1', expectedAmount: q.usdtAmount, expiresAt: new Date() });
-  assert.strictEqual(s.simulated, true);
-  assert.strictEqual((await checkPaymentStatus({ reference: 'r1', createdAt: new Date(), expectedAmount: '1.000000' })).status, 'pending');
-  const done = await checkPaymentStatus({ reference: 'r1', createdAt: new Date(Date.now() - 20000), expectedAmount: '1.000000' });
-  assert.strictEqual(done.status, 'completed'); assert.ok(done.simulated);
+  // Official BSC wallet & USDT BEP20 contract validation + EIP-55 checksum normalization
+  assert.ok(validateBscAddress(DEFAULT_BSC_RECEIVING_ADDRESS).valid, 'official BSC receiving wallet must validate');
+  assert.ok(validateBscAddress(DEFAULT_BSC_USDT_CONTRACT).valid, 'official BSC USDT contract must validate');
+  assert.ok(
+    isSameBscAddress(DEFAULT_BSC_RECEIVING_ADDRESS.toLowerCase(), DEFAULT_BSC_RECEIVING_ADDRESS),
+    'lowercase and checksummed BSC addresses must compare equal'
+  );
+  assert.strictEqual(toChecksumAddress(DEFAULT_BSC_RECEIVING_ADDRESS.toLowerCase()), DEFAULT_BSC_RECEIVING_ADDRESS);
 
-  process.env.PAYMENTS_MODE = 'production';
-  await assert.rejects(createPaymentSession({ reference: 'r', expectedAmount: '1', expiresAt: new Date() }), /not configured/);
+  // Retired TRON address format & malformed values must fail BEP20 validation
+  assert.strictEqual(validateBscAddress('TDfrDcDQ9jYhJLDM6BKqypeJohnQyRfY26').valid, false);
+  assert.strictEqual(validateBscAddress('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t').valid, false);
+  assert.strictEqual(validateBscAddress('0x1234').valid, false);
+  assert.strictEqual(validateBscAddress(null).valid, false);
 
-  process.env.CRYPTO_WEBHOOK_SECRET = 'test-secret';
-  const body = Buffer.from('{"a":1}');
-  const sig = crypto.createHmac('sha256', 'test-secret').update(body).digest('hex');
-  assert.ok(verifyWebhookSignature(body, sig));
-  assert.strictEqual(verifyWebhookSignature(body, sig.slice(0, -1) + (sig.endsWith('0') ? '1' : '0')), false);
-  assert.strictEqual(verifyWebhookSignature(Buffer.from('{"a":2}'), sig), false);
-  assert.strictEqual(verifyWebhookSignature(body, 'zz'), false);
+  // keccak256 & BSC TX hash format checks
+  assert.strictEqual(
+    keccak256Hex('Transfer(address,address,uint256)'),
+    'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+  );
+  const sampleTx = '0x' + 'Ab'.repeat(32);
+  assert.deepStrictEqual(isValidBscTxHash(sampleTx), { valid: true, normalized: sampleTx.toLowerCase() });
+  assert.strictEqual(isValidBscTxHash('a'.repeat(64)).valid, false);
+
+  // 18-decimal BEP20 unit conversions + micro-USDT accounting math
+  assert.strictEqual(usdtDecimalToWei('4.00', 18), 4000000000000000000n);
+  assert.strictEqual(weiToUsdtDecimal(4000000000000000000n, 18), '4.00');
+  assert.strictEqual(toUsdtString(parseUsdt('4.00')), '4.000000');
+  assert.strictEqual(formatUsdt('15.000000'), '15.00');
+
+  // Explorer routing: active BEP20 -> BscScan; historical TRC20 record -> TronScan
+  assert.strictEqual(getExplorerUrl(sampleTx, 'BEP20'), `https://bscscan.com/tx/${sampleTx.toLowerCase()}`);
+  const legacyHash = 'f'.repeat(64);
+  assert.strictEqual(getExplorerUrl(legacyHash, 'TRC20'), `https://tronscan.org/#/transaction/${legacyHash}`);
+
   console.log('All crypto building-block checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

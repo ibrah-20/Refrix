@@ -240,7 +240,7 @@ export default function AdminPage() {
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">
                 <p className="text-xs text-slate-400 mb-1">Gross Registration Revenue</p>
                 <div className="text-xl font-bold text-white"><Money amount={stats.grossRevenue} size="lg" /></div>
-                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations (USDT BEP20 / TRC20)</p>
+                <p className="text-xs text-slate-500 mt-1">{stats.successfulRegistrations || 0} paid registrations (USDT)</p>
               </div>
 
               <div className="p-4 bg-dark-800 rounded-xl border border-slate-700/60">

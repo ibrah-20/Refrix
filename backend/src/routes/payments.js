@@ -17,7 +17,6 @@ router.get('/registration-info', protect, paymentController.getRegistrationPayme
 router.post('/registration/submit', protect, submitLimiter, uploadEvidenceMiddleware, paymentController.submitRegistrationPayment);
 router.get('/registration/:paymentId/evidence', protect, paymentController.getRegistrationPaymentEvidence);
 
-// NOTE: POST /crypto/webhook is mounted in server.js BEFORE express.json() so it receives the raw body.
 router.post('/crypto/initiate', protect, initiateLimiter, paymentController.initiateCryptoPayment);
 router.get('/crypto/status/:reference', protect, statusLimiter, paymentController.getCryptoPaymentStatus);
 router.get('/my-transactions', protect, paymentController.getMyTransactions);

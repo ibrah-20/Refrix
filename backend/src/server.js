@@ -57,15 +57,6 @@ const authLimiter = rateLimit({
 });
 app.use('/api/auth', authLimiter);
 
-// Crypto webhook: raw body is required for HMAC verification, so it MUST be mounted before express.json().
-const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
-app.post(
-  '/api/payments/crypto/webhook',
-  webhookLimiter,
-  express.raw({ type: '*/*', limit: '20kb' }),
-  require('./controllers/paymentController').cryptoWebhook
-);
-
 // Body parser
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true }));

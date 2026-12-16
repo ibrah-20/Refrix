@@ -1,6 +1,6 @@
 # Refrix — USDT (BEP20 / BNB Smart Chain) Referral Earnings Platform
 
-A full-stack referral-earnings platform. Refrix uses **USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20)** as its active payment, commission, accounting, and withdrawal currency, while showing approximate **KES** equivalents in the UI using a server-side exchange-rate service.
+A full-stack referral-earnings platform. Refrix uses **USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20)** as its sole active cryptocurrency payment, commission, accounting, and withdrawal network, while showing approximate **KES** equivalents in the UI using a server-side exchange-rate service.
 
 > **Important BNB Gas Note:** Outgoing BEP20 USDT withdrawals are sent manually by the company from Trust Wallet and verified on BNB Smart Chain (`bscscan.com`) before marking as paid. The company Trust Wallet must hold a small **BNB** balance to pay network gas fees for outgoing BEP20 transfers.
 
@@ -32,7 +32,7 @@ A full-stack referral-earnings platform. Refrix uses **USDT (Binance-Peg BSC-USD
 | Minimum Withdrawal | **15.00 USDT** (`usdt_min_withdrawal`) | Enforced floor of 15.00 USDT on BEP20 withdrawals |
 | Payout Address | User's BNB Smart Chain (`BEP20` `0x...`) address | Stored separately from platform deposit addresses (`users.payout_address`) |
 
-> **Legacy Data Policy:** Historical KES and TRON (TRC20) rows remain untouched in PostgreSQL for audit and accounting. They are never deleted or rewritten, and historical explorer links resolve to TronScan when `network = 'TRC20'`.
+> **Retired Network & Historical Data Policy:** TRON (TRC20) is completely retired as an active network and cannot be used for new deposits, payout addresses, or withdrawals. Historical KES and TRON (TRC20) rows remain untouched in PostgreSQL for audit and accounting/reconciliation, and historical explorer links resolve to TronScan when `network = 'TRC20'`.
 
 ---
 
@@ -161,7 +161,6 @@ See [backend/.env.example](backend/.env.example) for the complete list:
 | GET | `/api/wallet/summary` | Authoritative USDT balance, L1/L2 earnings, pending withdrawals, ledger, approx KES |
 | POST | `/api/payments/crypto/initiate` | Idempotent crypto payment session creation (4.00 USDT) |
 | GET | `/api/payments/crypto/status/:reference` | Check/poll payment session status |
-| POST | `/api/payments/crypto/webhook` | Raw-body HMAC-SHA256 webhook receiver (mounted before `express.json()`) |
 | GET | `/api/payments/my-transactions` | User transaction history |
 
 ### Withdrawals & Admin (`/api/withdrawals`, `/api/admin`)
@@ -180,9 +179,9 @@ See [backend/.env.example](backend/.env.example) for the complete list:
 
 ## Admin Accounting & Security Controls
 
-- **Admin Company Revenue:** Computed dynamically from the USDT ledger (`completed usdt_trc20 + usdt_bep20 registrations - completed USDT referral rewards - company revenue withdrawals`). Admin referral earnings stay separate in the admin's personal referral wallet, with dual-fund admin withdrawals supported under row locks.
+- **Admin Company Revenue:** Computed dynamically from the USDT ledger (`completed usdt_bep20 + historical usdt_trc20 registrations - completed USDT referral rewards - company revenue withdrawals`). Admin referral earnings stay separate in the admin's personal referral wallet, with dual-fund admin withdrawals supported under row locks.
 - **Exact Money Math:** All USDT amounts use `NUMERIC(18,6)` in PostgreSQL and `BigInt` micro-units (`utils/money.js`) in Node.js; BNB Smart Chain token Transfer logs convert using exact **18 decimals** (`10^18` base units).
 - **On-Chain & Replay Security:**
   - `bscVerification.js` enforces Chain ID 56 (`0x38`), `0x55d398326f99059fF775485246999027B3197955` contract & 18 decimals, transaction receipt `status === 0x1`, official recipient address, exact transferred amount, and required confirmations, with manual admin-review fallback if RPC is unavailable.
   - `crypto_transfers.tx_hash` has a case-insensitive `UNIQUE` index (`LOWER(tx_hash)`) to block replay and double-crediting.
-- **Rate Limits:** Dedicated rate limiters protect `/api/auth`, `/api/payments/crypto/initiate`, `/api/payments/crypto/status/:reference`, `/api/payments/crypto/webhook`, and `/api/withdrawals/request`.
+- **Rate Limits:** Dedicated rate limiters protect `/api/auth`, `/api/payments/crypto/initiate`, `/api/payments/crypto/status/:reference`, `/api/payments/registration/submit`, and `/api/withdrawals/request`.

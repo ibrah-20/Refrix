@@ -8,7 +8,7 @@ async function applyCryptoMigration() {
   const connectionString = process.env.DATABASE_URL || process.env.SUPABASE_DATABASE_URL;
   const args = process.argv.slice(2);
   const force = args.includes('--force');
-  const targetArg = args.find((a) => !a.startsWith('--')) || '002_crypto_usdt_trc20.sql';
+  const targetArg = args.find((a) => !a.startsWith('--')) || '006_migrate_trc20_to_bep20.sql';
   const files = args.includes('--all') ? ORDERED_MIGRATIONS : [path.basename(targetArg)];
 
   if (!connectionString) {

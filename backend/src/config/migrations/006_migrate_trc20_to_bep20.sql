@@ -38,9 +38,13 @@ ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS bsc_usdt_contract VARCHAR(6
 ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS bsc_deposit_address VARCHAR(64) DEFAULT NULL;
 ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS bsc_confirmation_requirement INTEGER NOT NULL DEFAULT 15;
 
+UPDATE system_settings
+SET active_network = 'BEP20'
+WHERE active_network IS DISTINCT FROM 'BEP20';
+
 ALTER TABLE system_settings DROP CONSTRAINT IF EXISTS system_settings_active_network_check;
 ALTER TABLE system_settings ADD CONSTRAINT system_settings_active_network_check
-    CHECK (active_network IN ('BEP20', 'TRC20'));
+    CHECK (active_network = 'BEP20');
 
 ALTER TABLE system_settings DROP CONSTRAINT IF EXISTS system_settings_bsc_confirmations_check;
 ALTER TABLE system_settings ADD CONSTRAINT system_settings_bsc_confirmations_check
@@ -177,7 +181,48 @@ BEGIN
     END IF;
 END $$;
 
--- ---- 7. Sync schema_migrations tracking if already initialized -------------
+-- ---- 7. Block NEW TRC20 inserts while preserving historical TRC20 rows ------
+CREATE OR REPLACE FUNCTION reject_new_trc20_records()
+RETURNS TRIGGER AS $$
+DECLARE
+    rec_json JSONB;
+BEGIN
+    rec_json := to_jsonb(NEW);
+    IF UPPER(COALESCE(rec_json->>'network', '')) = 'TRC20'
+       OR LOWER(COALESCE(rec_json->>'rail', '')) = 'usdt_trc20' THEN
+        RAISE EXCEPTION 'TRON (TRC20) has been retired. New records must use BNB Smart Chain (BEP20).'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_registration_payments_no_new_trc20 ON registration_payments;
+CREATE TRIGGER trg_registration_payments_no_new_trc20
+    BEFORE INSERT ON registration_payments
+    FOR EACH ROW EXECUTE FUNCTION reject_new_trc20_records();
+
+DROP TRIGGER IF EXISTS trg_crypto_payment_sessions_no_new_trc20 ON crypto_payment_sessions;
+CREATE TRIGGER trg_crypto_payment_sessions_no_new_trc20
+    BEFORE INSERT ON crypto_payment_sessions
+    FOR EACH ROW EXECUTE FUNCTION reject_new_trc20_records();
+
+DROP TRIGGER IF EXISTS trg_crypto_transfers_no_new_trc20 ON crypto_transfers;
+CREATE TRIGGER trg_crypto_transfers_no_new_trc20
+    BEFORE INSERT ON crypto_transfers
+    FOR EACH ROW EXECUTE FUNCTION reject_new_trc20_records();
+
+DROP TRIGGER IF EXISTS trg_withdrawals_no_new_trc20 ON withdrawals;
+CREATE TRIGGER trg_withdrawals_no_new_trc20
+    BEFORE INSERT ON withdrawals
+    FOR EACH ROW EXECUTE FUNCTION reject_new_trc20_records();
+
+DROP TRIGGER IF EXISTS trg_transactions_no_new_trc20 ON transactions;
+CREATE TRIGGER trg_transactions_no_new_trc20
+    BEFORE INSERT ON transactions
+    FOR EACH ROW EXECUTE FUNCTION reject_new_trc20_records();
+
+-- ---- 8. Sync schema_migrations tracking if already initialized -------------
 DO $$
 BEGIN
     IF to_regclass('schema_migrations') IS NOT NULL THEN

@@ -351,6 +351,15 @@ export default function PaymentVerificationTab({ onUpdated }) {
               </span>
             </div>
 
+            {selected.network === 'TRC20' && (
+              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                <span>
+                  <strong>TRON (TRC20) Retired:</strong> Refrix now accepts only BNB Smart Chain (BEP20) payments. Legacy TRC20 submissions are retained for audit history and cannot be verified on BSC or approved — request resubmission or reject instead.
+                </span>
+              </div>
+            )}
+
             <div className="grid lg:grid-cols-2 gap-6">
               {/* Left: Screenshot evidence + details */}
               <div className="space-y-4">
@@ -387,15 +396,17 @@ export default function PaymentVerificationTab({ onUpdated }) {
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> Open in {selected.network === 'TRC20' ? 'TronScan' : 'BscScan'}
                   </a>
-                  <button
-                    type="button"
-                    onClick={handleCheckOnChain}
-                    disabled={checkingChain}
-                    className="btn-secondary text-xs py-2 px-3"
-                  >
-                    <RefreshCw className={clsx('w-3.5 h-3.5', checkingChain && 'animate-spin')} />
-                    {checkingChain ? 'Checking BSC RPC…' : 'Verify on BSC'}
-                  </button>
+                  {selected.network !== 'TRC20' && (
+                    <button
+                      type="button"
+                      onClick={handleCheckOnChain}
+                      disabled={checkingChain}
+                      className="btn-secondary text-xs py-2 px-3"
+                    >
+                      <RefreshCw className={clsx('w-3.5 h-3.5', checkingChain && 'animate-spin')} />
+                      {checkingChain ? 'Checking BSC RPC…' : 'Verify on BSC'}
+                    </button>
+                  )}
                 </div>
 
                 {onchainReport && (
@@ -491,19 +502,23 @@ export default function PaymentVerificationTab({ onUpdated }) {
 
                 {selected.status === 'pending_review' && !actionMode && (
                   <div className="space-y-2 pt-2">
-                    <button
-                      type="button"
-                      disabled={!allChecked || submitting}
-                      onClick={handleApprove}
-                      className="btn-primary w-full text-sm py-2.5"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      {submitting ? 'Approving & Activating…' : 'Approve Payment & Activate Account'}
-                    </button>
-                    {!allChecked && (
-                      <p className="text-[11px] text-slate-400 text-center">
-                        Confirm all 6 blockchain checks above to enable approval.
-                      </p>
+                    {selected.network !== 'TRC20' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!allChecked || submitting}
+                          onClick={handleApprove}
+                          className="btn-primary w-full text-sm py-2.5"
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          {submitting ? 'Approving & Activating…' : 'Approve Payment & Activate Account'}
+                        </button>
+                        {!allChecked && (
+                          <p className="text-[11px] text-slate-400 text-center">
+                            Confirm all 6 blockchain checks above to enable approval.
+                          </p>
+                        )}
+                      </>
                     )}
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <button

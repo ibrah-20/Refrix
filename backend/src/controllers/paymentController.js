@@ -21,7 +21,6 @@ const {
   usdtDecimalToWei,
 } = require('../services/bscVerification');
 const { validateBscAddress, isSameBscAddress } = require('../utils/bscAddress');
-const { settleTransfer } = require('../services/paymentSettlement');
 const { getRegistrationFeeUsdt, SettingNotConfiguredError } = require('../services/pricing');
 const { getKesRate, describe } = require('../services/exchangeRate');
 const { parseUsdt, formatUsdt } = require('../utils/money');
@@ -122,6 +121,7 @@ function sessionView(session, fx) {
     reference: session.reference,
     status: session.status,
     network: session.network,
+    chainId: session.chain_id || (session.network === 'TRC20' ? null : BSC_CHAIN_ID),
     token: 'USDT',
     tokenContract: session.token_contract || null,
     depositAddress: session.deposit_address,
@@ -197,6 +197,17 @@ exports.submitRegistrationPayment = async (req, res) => {
     }
     if (user.isPaid && user.accountStatus === 'active') {
       return res.status(400).json({ success: false, message: 'Your account is already activated.' });
+    }
+
+    const reqNetwork = req.body && req.body.network !== undefined && req.body.network !== null
+      ? String(req.body.network).trim().toUpperCase()
+      : '';
+    if (reqNetwork && reqNetwork !== 'BEP20') {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_NOT_SUPPORTED',
+        message: 'Only BNB Smart Chain (BEP20) registration payments are supported. TRON (TRC20) has been retired.',
+      });
     }
 
     const idempotencyKey =
@@ -557,6 +568,17 @@ exports.initiateCryptoPayment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Payment already completed.' });
     }
 
+    const reqNetwork = req.body && req.body.network !== undefined && req.body.network !== null
+      ? String(req.body.network).trim().toUpperCase()
+      : '';
+    if (reqNetwork && reqNetwork !== 'BEP20') {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_NOT_SUPPORTED',
+        message: 'Only BNB Smart Chain (BEP20) payment sessions are supported. TRON (TRC20) has been retired.',
+      });
+    }
+
     const fx = await getKesRate();
     const open = await cryptoPaymentRepository.findOpenSessionByUser(user.id);
     if (open) return res.json({ success: true, session: sessionView(open, fx) });
@@ -641,63 +663,6 @@ exports.getCryptoPaymentStatus = async (req, res) => {
   } catch (error) {
     logger.error('Crypto status error:', error);
     res.status(500).json({ success: false, message: 'Status check failed.' });
-  }
-};
-
-/**
- * POST /api/payments/crypto/webhook  (raw body; mounted before express.json)
- */
-exports.cryptoWebhook = async (req, res) => {
-  try {
-    if (mode() === 'demo') {
-      return res.status(409).json({ success: false, message: 'Webhook is disabled in demo mode.' });
-    }
-    const raw = req.body;
-    const valid = false;
-    if (!valid) {
-      logger.warn('Crypto webhook: legacy webhook disabled/unauthorized for BEP20');
-      return res.status(503).json({ success: false, message: 'Automated webhook is not configured. Use BSC RPC verification.' });
-    }
-
-    let p;
-    try {
-      p = JSON.parse(raw.toString('utf8'));
-    } catch (_) {
-      return res.status(400).json({ success: false, message: 'Invalid JSON.' });
-    }
-    const amount = typeof p.amount === 'number' ? String(p.amount) : p.amount;
-    try {
-      parseUsdt(amount);
-    } catch (_) {
-      return res.status(400).json({ success: false, message: 'Invalid amount.' });
-    }
-    if (!p.reference || !p.txHash || typeof p.txHash !== 'string' || p.txHash.length > 128) {
-      return res.status(400).json({ success: false, message: 'reference and txHash are required.' });
-    }
-
-    const session = await cryptoPaymentRepository.findByReference(String(p.reference));
-    if (!session) return res.status(200).json({ success: true, outcome: 'unknown_reference' });
-    if (session.simulated) return res.status(200).json({ success: true, outcome: 'ignored_simulated_session' });
-
-    const result = await settleTransfer({
-      sessionId: session.id,
-      transfer: {
-        txHash: p.txHash,
-        network: p.network,
-        tokenContract: p.tokenContract,
-        fromAddress: p.fromAddress,
-        toAddress: p.toAddress,
-        amount,
-        confirmations: parseInt(p.confirmations || 0, 10),
-        blockNumber: p.blockNumber || null,
-        timestamp: p.timestamp || null,
-        raw: p,
-      },
-    });
-    res.json({ success: true, outcome: result.outcome });
-  } catch (error) {
-    logger.error('Crypto webhook error:', error);
-    res.status(500).json({ success: false, message: 'Webhook processing failed.' });
   }
 };
 

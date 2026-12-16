@@ -58,6 +58,20 @@ exports.requestWithdrawal = async (req, res) => {
       });
     }
 
+    const reqNetwork = req.body && req.body.network !== undefined && req.body.network !== null
+      ? String(req.body.network).trim().toUpperCase()
+      : '';
+    const reqRail = req.body && req.body.rail !== undefined && req.body.rail !== null
+      ? String(req.body.rail).trim().toLowerCase()
+      : '';
+    if ((reqNetwork && reqNetwork !== 'BEP20') || (reqRail && reqRail !== 'usdt_bep20')) {
+      return res.status(400).json({
+        success: false,
+        code: 'NETWORK_NOT_SUPPORTED',
+        message: 'Only BNB Smart Chain (BEP20) withdrawals are supported. TRON (TRC20) has been retired.',
+      });
+    }
+
     const idempotencyKey =
       (req.headers['idempotency-key'] && String(req.headers['idempotency-key']).trim().slice(0, 128)) ||
       (req.body.idempotencyKey && String(req.body.idempotencyKey).trim().slice(0, 128)) ||
