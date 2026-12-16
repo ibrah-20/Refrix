@@ -260,6 +260,8 @@ function mockRes() {
   });
   assert.strictEqual(underpaidReport.verifiedAll, false);
   assert.strictEqual(underpaidReport.failureCode, 'AMOUNT_MISMATCH');
+  assert.strictEqual(underpaidReport.observed.underpaid, true);
+  assert.ok(/3\.99/.test(underpaidReport.message) && /net/i.test(underpaidReport.message), 'Underpaid error must explain net received');
 
   const confused6Dec = await verifyBscUsdtTransfer(HASH_6DEC_CONFUSED, {
     expectedContract: OFFICIAL_CONTRACT,
@@ -570,6 +572,22 @@ function mockRes() {
   assert.strictEqual(rejectWrongContractRes.statusCode, 400);
   assert.strictEqual(rejectWrongContractRes.body.code, 'WRONG_TOKEN_CONTRACT');
 
+  // Reject 3.99 USDT net received (e.g. Binance user entered 4.00 without adding 0.01 withdrawal fee)
+  const rejectUnderpaidRes = mockRes();
+  await paymentController.submitRegistrationPayment(
+    {
+      user: member1Req,
+      body: { txHash: HASH_UNDERPAID },
+      headers: {},
+      uploadedFile: { buffer: VALID_PNG, mimeType: 'image/png', ext: 'png', sizeBytes: VALID_PNG.length, sha256: 'x_underpaid' },
+      ip: '127.0.0.1',
+    },
+    rejectUnderpaidRes
+  );
+  assert.strictEqual(rejectUnderpaidRes.statusCode, 400);
+  assert.strictEqual(rejectUnderpaidRes.body.code, 'AMOUNT_MISMATCH');
+  assert.strictEqual(state.users.member1.is_paid, false);
+
   // Pending tx submitted -> must NEVER activate registration
   const pendingSubRes = mockRes();
   await paymentController.submitRegistrationPayment(
@@ -793,6 +811,14 @@ function mockRes() {
     }, { contract: OFFICIAL_CONTRACT, confirmationsRequired: 15, simulated: false }).status,
     'completed'
   );
+
+  // 14e. Migration 006 preserves historical mpesa (network NULL) & TRC20 (network 'TRC20') rows
+  const mig006Sql = fs.readFileSync(
+    path.join(__dirname, '../config/migrations/006_migrate_trc20_to_bep20.sql'),
+    'utf8'
+  );
+  assert.ok(mig006Sql.includes("WHERE rail = 'usdt_trc20'"), 'Migration 006 must preserve usdt_trc20 network backfill');
+  assert.ok(mig006Sql.includes("WHERE rail = 'mpesa'"), 'Migration 006 must keep mpesa withdrawals network NULL');
 
   // 15. QR matrix check for 42-char BSC receiving address & frontend TRC20-address/secret scan
   const qrPath = path.join(__dirname, '../../../frontend/lib/qr.js');

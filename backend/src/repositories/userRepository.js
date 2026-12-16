@@ -172,7 +172,7 @@ const userRepository = {
   },
 
   async findByPayoutAddress(address, dbClient = db) {
-    const res = await dbClient.query('SELECT * FROM users WHERE payout_address = $1', [address]);
+    const res = await dbClient.query('SELECT * FROM users WHERE LOWER(payout_address) = LOWER($1)', [address]);
     return res.rows[0] || null;
   },
 

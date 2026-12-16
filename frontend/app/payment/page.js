@@ -306,9 +306,12 @@ export default function RegistrationPaymentPage() {
         <div className="card space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
             <div>
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Required Registration Fee</p>
-              <div className="mt-1">
+              <p className="text-xs text-slate-400 uppercase tracking-wider">Required Registration Fee (Net Received)</p>
+              <div className="mt-1 flex flex-wrap items-baseline gap-2">
                 <Money amount={info?.registrationFee} size="xl" />
+                <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
+                  Net amount Refrix must receive
+                </span>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -364,12 +367,38 @@ export default function RegistrationPaymentPage() {
                   <p className="text-slate-300 leading-relaxed">{info.instructions}</p>
                 </div>
 
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-100 space-y-1.5">
+                  <p className="font-semibold text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                    Important: Send Enough to Deliver {info.registrationFee?.usdt || '4.00'} USDT Net
+                  </p>
+                  <p className="leading-relaxed text-amber-100/90">
+                    Refrix requires a full <strong className="text-white">{info.registrationFee?.usdt || '4.00'} USDT NET</strong> received in the platform wallet.
+                    Exchanges such as Binance may deduct their withdrawal fee from the amount you enter instead of adding it on top.
+                  </p>
+                  <p className="leading-relaxed text-amber-100/90">
+                    <strong className="text-white">Illustrative example:</strong> If your exchange shows a{' '}
+                    <span className="font-mono">0.01 USDT</span> network fee deducted from the entered amount, enter{' '}
+                    <strong className="text-white font-mono">
+                      {(Number(info.registrationFee?.usdt || 4) + 0.01).toFixed(2)} USDT
+                    </strong>{' '}
+                    so the exchange&apos;s <em>Receive Amount</em> displays{' '}
+                    <strong className="text-white font-mono">
+                      {Number(info.registrationFee?.usdt || 4).toFixed(2)} USDT
+                    </strong>
+                    . Always verify the live fee and Receive Amount shown by your exchange before confirming (exchange fees can change). Transfers underpaying (such as <span className="font-mono">3.99 USDT</span> received) cannot be approved.
+                  </p>
+                </div>
+
                 <div className="p-3 rounded-lg bg-dark-800 border border-slate-700/70 text-xs text-slate-300 space-y-1.5">
                   <p className="font-semibold text-white flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-brand-400" /> Payment Instructions
                   </p>
                   <ol className="list-decimal list-inside space-y-1 text-slate-400">
-                    <li>Send exactly <strong className="text-white">{info.registrationFee?.usdt} USDT</strong> using the <strong className="text-white">BNB Smart Chain (BEP20)</strong> network.</li>
+                    <li>
+                      Ensure Refrix receives exactly <strong className="text-white">{info.registrationFee?.usdt} USDT NET</strong> using the{' '}
+                      <strong className="text-white">BNB Smart Chain (BEP20)</strong> network (add your exchange&apos;s withdrawal fee if it is deducted from the entered amount).
+                    </li>
                     <li>Copy the 66-character <strong className="text-white">0x...</strong> transaction hash (TXID) from Binance, Trust Wallet, or BscScan.</li>
                     <li>Take a clear screenshot of the completed transfer confirmation and upload both below.</li>
                   </ol>

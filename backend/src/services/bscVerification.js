@@ -470,6 +470,8 @@ async function verifyBscUsdtTransfer(
       blockNumber: txBlock,
       confirmations,
       status: 'success',
+      underpaid: bestCandidate.rawWei < expectedWei,
+      overpaid: bestCandidate.rawWei > expectedWei,
     };
 
     let failureCode = null;
@@ -482,7 +484,9 @@ async function verifyBscUsdtTransfer(
       message = `Transfer recipient (${observed.to}) does not match expected address (${recipientCheck.normalized}).`;
     } else if (!bestCandidate.amountMatch) {
       failureCode = 'AMOUNT_MISMATCH';
-      message = `Transferred amount (${observed.amountUsdt} USDT) does not match expected ${expectedAmount} USDT.`;
+      message = bestCandidate.rawWei < expectedWei
+        ? `Received ${observed.amountUsdt} USDT net, which is less than the required ${expectedAmount} USDT net received. Exchanges such as Binance may deduct a withdrawal fee from the amount you enter — Refrix must receive the full ${expectedAmount} USDT net.`
+        : `Received ${observed.amountUsdt} USDT net, which exceeds the required ${expectedAmount} USDT net received.`;
     } else if (!confirmationsMet) {
       failureCode = 'INSUFFICIENT_CONFIRMATIONS';
       message = `Transaction has ${confirmations}/${requiredConfirmations} BSC block confirmations.`;

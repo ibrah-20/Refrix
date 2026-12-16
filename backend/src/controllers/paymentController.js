@@ -34,7 +34,7 @@ const logger = require('../utils/logger');
 const mode = () => process.env.PAYMENTS_MODE || 'manual';
 
 const DEFAULT_INSTRUCTIONS =
-  'Send the exact registration fee in USDT (Binance-Peg BSC-USD) on the BNB Smart Chain (BEP20) network to the official platform deposit address below. After sending, copy your 0x blockchain transaction hash (TXID) and upload a clear payment confirmation screenshot. Only confirmed BEP20 USDT transfers to the official address can be verified.';
+  'Ensure the Refrix official receiving wallet receives the exact registration fee NET in USDT (Binance-Peg BSC-USD) on BNB Smart Chain (BEP20). Exchanges such as Binance may deduct their withdrawal fee from the amount entered — add the exchange withdrawal fee shown on your screen so the Receive Amount equals the full registration fee net. After sending, copy your 0x blockchain transaction hash (TXID) and upload your confirmation screenshot.';
 
 function generateReferralCode() {
   return `RFX${crypto.randomBytes(4).toString('hex').toUpperCase()}`;

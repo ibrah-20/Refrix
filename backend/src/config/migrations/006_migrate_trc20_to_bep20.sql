@@ -74,13 +74,10 @@ WHERE rail = 'usdt_trc20'
   AND network IS NULL;
 
 -- ---- 5. withdrawals: support usdt_bep20 while preserving usdt_trc20 & mpesa -
-ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS network VARCHAR(20) DEFAULT 'BEP20';
+ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS network VARCHAR(20) DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS token_contract VARCHAR(64) DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS chain_id INTEGER DEFAULT NULL;
 ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS onchain_verification_data JSONB DEFAULT NULL;
-
-ALTER TABLE withdrawals ALTER COLUMN rail SET DEFAULT 'usdt_bep20';
-ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT 'BEP20';
 
 ALTER TABLE withdrawals DROP CONSTRAINT IF EXISTS withdrawals_rail_check;
 ALTER TABLE withdrawals ADD CONSTRAINT withdrawals_rail_check
@@ -100,6 +97,14 @@ UPDATE withdrawals
 SET network = 'TRC20'
 WHERE rail = 'usdt_trc20'
   AND (network IS NULL OR network = 'BEP20');
+
+UPDATE withdrawals
+SET network = NULL
+WHERE rail = 'mpesa'
+  AND network IS NOT NULL;
+
+ALTER TABLE withdrawals ALTER COLUMN rail SET DEFAULT 'usdt_bep20';
+ALTER TABLE withdrawals ALTER COLUMN network SET DEFAULT 'BEP20';
 
 -- ---- 6. crypto_payment_sessions & crypto_transfers: BEP20 metadata & replay guard
 ALTER TABLE crypto_payment_sessions ALTER COLUMN network SET DEFAULT 'BEP20';

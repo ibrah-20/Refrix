@@ -79,7 +79,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
         <AddressQr value={session.depositAddress} />
         <div className="flex-1 w-full min-w-0 space-y-3">
           <div>
-            <p className="text-xs text-slate-400">Send exactly</p>
+            <p className="text-xs text-slate-400">Refrix must receive (net)</p>
             <Money amount={session.amount} size="xl" />
           </div>
           <div className="text-xs text-slate-400">
@@ -110,7 +110,7 @@ export default function CryptoPaymentCard({ fee, onPaid }) {
         </div>
       </div>
       <p className="text-xs text-slate-500">
-        Send only USDT on the BNB Smart Chain (BEP20) network, exactly the amount shown. Other tokens or networks cannot be recovered. Reference: <span className="font-mono">{session.reference}</span>
+        Send only USDT on BNB Smart Chain (BEP20). Add any exchange withdrawal fee so Refrix receives the exact net amount shown. Other tokens or networks cannot be recovered. Reference: <span className="font-mono">{session.reference}</span>
       </p>
       <FxNote fx={session.fx} />
       {failed && <button onClick={() => setSession(null)} className="btn-primary text-sm py-2 px-4">Start over</button>}

@@ -18,7 +18,10 @@ import {
 
 export default function UsdtDepositGuide({ fee }) {
   const [expanded, setExpanded] = useState(true);
-  const feeDisplay = fee ? `${fee} USDT` : 'the required registration fee in USDT';
+  const parsedFee = Number(fee);
+  const netUsdtNum = Number.isFinite(parsedFee) && parsedFee > 0 ? parsedFee : 4;
+  const feeDisplay = `${netUsdtNum.toFixed(2)} USDT`;
+  const exampleEnterDisplay = `${(netUsdtNum + 0.01).toFixed(2)} USDT`;
 
   const steps = [
     {
@@ -55,14 +58,15 @@ export default function UsdtDepositGuide({ fee }) {
     {
       num: '6',
       icon: Calculator,
-      title: 'Step 6: Enter the Registration Amount',
-      body: `Enter the exact registration fee displayed on Refrix (${feeDisplay}). Check the amount carefully before confirming the transfer.`,
+      title: 'Step 6: Ensure Refrix Receives the Exact Net Amount',
+      body: `Refrix must receive ${feeDisplay} NET in our wallet. On exchanges such as Binance, the withdrawal fee is often deducted from the amount you enter — check the "Receive Amount" before sending. Illustrative example: assuming a 0.01 USDT fee, enter ${exampleEnterDisplay} so Refrix receives ${feeDisplay} net (fees can change; always confirm the live Receive Amount shown by your exchange). Underpaid transfers such as 3.99 USDT will not be accepted.`,
+      highlight: true,
     },
     {
       num: '7',
       icon: CheckCircle2,
       title: 'Step 7: Confirm and Send',
-      body: 'Review the 0x recipient address, USDT amount, and BNB Smart Chain (BEP20) network. Confirm the withdrawal in Binance or your wallet.',
+      body: `Review the 0x recipient address, verify the Receive Amount shows ${feeDisplay} net, and confirm the BNB Smart Chain (BEP20) network in Binance or your wallet.`,
     },
     {
       num: '8',
@@ -90,10 +94,11 @@ export default function UsdtDepositGuide({ fee }) {
 
   const warnings = [
     'Only send USDT (Binance-Peg BSC-USD) through BNB Smart Chain (BEP20).',
+    `Refrix must receive the full ${feeDisplay} NET. If your exchange deducts its withdrawal fee from the entered amount, add the fee so the Receive Amount equals ${feeDisplay}.`,
     'Never send funds via TRON (TRC20), Ethereum (ERC20), or to an address obtained outside the official Refrix payment page.',
     'Never share your wallet password, private key or recovery phrase.',
     'A screenshot alone does not confirm payment — the blockchain transaction must be verified on BNB Smart Chain.',
-    'Blockchain transfers are irreversible. Double-check the address, amount, and network before sending.',
+    'Blockchain transfers are irreversible. Double-check the address, Receive Amount, and network before sending.',
   ];
 
   return (

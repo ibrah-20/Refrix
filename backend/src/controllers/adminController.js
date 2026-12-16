@@ -384,7 +384,7 @@ exports.verifyRegistrationPaymentOnChain = async (req, res) => {
 exports.approveRegistrationPayment = async (req, res) => {
   try {
     const { paymentId } = req.params;
-    const { verificationChecklist, adminNote, skipOnchainCheck } = req.body || {};
+    const { verificationChecklist, adminNote } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
     // A screenshot alone is never sufficient: admin must explicitly attest all 6 on-chain checks.
@@ -406,7 +406,7 @@ exports.approveRegistrationPayment = async (req, res) => {
       10
     );
 
-    if (process.env.BSC_AUTO_VERIFY_ENABLED !== 'false' && skipOnchainCheck !== true) {
+    if (process.env.BSC_AUTO_VERIFY_ENABLED !== 'false') {
       const precheckPayment = await registrationPaymentRepository.findById(paymentId);
       if (precheckPayment && precheckPayment.network !== 'TRC20') {
         onchainReport = await verifyBscUsdtTransfer(precheckPayment.tx_hash, {
@@ -1226,7 +1226,7 @@ exports.verifyWithdrawalPayoutOnChain = async (req, res) => {
 exports.markWithdrawalPaid = async (req, res) => {
   try {
     const { withdrawalId } = req.params;
-    const { txHash, paymentConfirmed, adminNote, skipOnchainCheck } = req.body || {};
+    const { txHash, paymentConfirmed, adminNote } = req.body || {};
     const adminId = req.user.id || req.user._id;
 
     if (paymentConfirmed !== true) {
@@ -1251,8 +1251,7 @@ exports.markWithdrawalPaid = async (req, res) => {
     let payoutReport = null;
     if (
       process.env.BSC_VERIFY_WITHDRAWALS !== 'false' &&
-      process.env.BSC_AUTO_VERIFY_ENABLED !== 'false' &&
-      skipOnchainCheck !== true
+      process.env.BSC_AUTO_VERIFY_ENABLED !== 'false'
     ) {
       const existingWithdrawal = await withdrawalRepository.findById(withdrawalId);
       if (existingWithdrawal) {
